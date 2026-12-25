@@ -19,7 +19,6 @@ use windows::{
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
-pub const FONT: PCWSTR = jab_core::win::UI_FONT;
 pub const PAD: f32 = 10.0;
 
 pub fn v(x: f32, y: f32) -> Vector2 {
@@ -111,7 +110,7 @@ impl Gfx {
     pub fn layout(&self, text: &str, size: f32, bold: bool, max_w: f32) -> Result<IDWriteTextLayout> {
         unsafe {
             let weight = if bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
-            let f = self.dw.CreateTextFormat(FONT, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size.max(1.0), w!("th-TH"))?;
+            let f = self.dw.CreateTextFormat(jab_core::win::ui_face(), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size.max(1.0), w!("th-TH"))?;
             let t: Vec<u16> = text.encode_utf16().collect();
             self.dw.CreateTextLayout(&t, &f, max_w.max(1.0), 100_000.0)
         }

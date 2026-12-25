@@ -84,6 +84,15 @@ impl Stitch {
     pub fn height(&self) -> usize {
         self.pos + self.h
     }
+    /// Width the finished picture will have, as far as is known: without the scrollbar once that is found.
+    pub fn width(&self) -> usize {
+        let mut bars = self.bars.clone();
+        bars.sort();
+        match bars.get(bars.len() / 2) {
+            Some(&x) if bars.len() * 2 >= self.steps => x,
+            _ => self.w,
+        }
+    }
     /// Longest scroll that still leaves enough in common with the last picture.
     pub fn reach(&self) -> usize {
         (self.h - self.head - self.hold()) * 4 / 5
@@ -149,12 +158,9 @@ impl Stitch {
         let from = self.filled().saturating_sub(self.pos).min(self.h);
         self.out.extend_from_slice(&self.last.px[from * self.w * 4..]);
         let rows = self.out.len() / (self.w * 4);
+        let width = self.width();
         let page = Image { w: self.w as u32, h: rows as u32, px: self.out };
-        self.bars.sort();
-        match self.bars.get(self.bars.len() / 2) {
-            Some(&x) if self.bars.len() * 2 >= self.steps => page.crop(0, 0, x as i32, rows as i32).unwrap_or(page),
-            _ => page,
-        }
+        if width == self.w { page } else { page.crop(0, 0, width as i32, rows as i32).unwrap_or(page) }
     }
 }
 

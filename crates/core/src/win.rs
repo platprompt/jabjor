@@ -192,7 +192,23 @@ pub fn send_path_to_editor(path: &std::path::Path) -> bool {
 
 // ---- look: black, white and neutral greys. State is shown by inverting, never by a hue. ------
 
-pub const UI_FONT: PCWSTR = w!("LINE Seed Sans TH");
+/// LINE Seed where it is installed, otherwise a font every Windows has, with Latin and Thai letters.
+pub fn ui_face() -> PCWSTR {
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let want = w!("LINE Seed Sans TH");
+    let has = *HAS.get_or_init(|| unsafe {
+        let dc = CreateCompatibleDC(None);
+        let f = CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, want);
+        let old = SelectObject(dc, f.into());
+        let mut b = [0u16; 64];
+        let n = GetTextFaceW(dc, Some(&mut b)) as usize;
+        SelectObject(dc, old);
+        let _ = DeleteObject(f.into());
+        let _ = DeleteDC(dc);
+        b[..n.saturating_sub(1)] == *want.as_wide()
+    });
+    if has { want } else { w!("Leelawadee UI") }
+}
 pub const BLACK: u32 = 0x000000;
 pub const WHITE: u32 = 0xFFFFFF;
 pub const RAISED: u32 = 0x2B2B2B;
@@ -206,7 +222,7 @@ fn bgr(rgb: u32) -> COLORREF {
 /// Grey-smoothed so letters carry no colour fringes.
 pub unsafe fn ui_font(px: i32, bold: bool) -> HFONT {
     let w = if bold { 700 } else { 400 };
-    CreateFontW(-px, 0, 0, 0, w, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, UI_FONT)
+    CreateFontW(-px, 0, 0, 0, w, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, ui_face())
 }
 pub unsafe fn fill(dc: HDC, r: RECT, rgb: u32) {
     let b = CreateSolidBrush(bgr(rgb));

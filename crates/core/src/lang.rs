@@ -18,8 +18,12 @@ pub fn reload() -> bool {
     let thai = fs::read_to_string(file()).is_ok_and(|s| s.trim() == "th");
     THAI.swap(thai, Relaxed) != thai
 }
-pub fn choose(thai: bool) {
+/// Change the language without saving the choice.
+pub fn show(thai: bool) {
     THAI.store(thai, Relaxed);
+}
+pub fn choose(thai: bool) {
+    show(thai);
     let _ = fs::create_dir_all(crate::settings::app_dir());
     if let Err(e) = fs::write(file(), if thai { "th" } else { "en" }) {
         crate::log::write(&format!("language not saved: {e}"));

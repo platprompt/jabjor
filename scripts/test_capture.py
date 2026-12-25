@@ -4,7 +4,7 @@ p = home(tempfile.mkdtemp(prefix="jab-cap-")); ok = True
 def check(name, cond, info=""):
     global ok; ok &= bool(cond); print("PASS" if cond else "FAIL", name, info)
 if u.FindWindowW("jabjor.Capture", None): sys.exit("jabjor is already running; close it first")
-app = start("jabjor.exe"); h = find("jabjor.Capture"); time.sleep(0.6)
+app = start("jabjor.exe", "--background"); h = find("jabjor.Capture"); time.sleep(0.6)
 try:
     check("starts", h); idle = memory(app.pid)
     vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)

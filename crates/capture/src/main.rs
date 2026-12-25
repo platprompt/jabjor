@@ -350,7 +350,7 @@ fn toggle_autostart() {
         let r = if autostart_on() {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("jabjor"))
         } else {
-            let exe = win::wide(format!("\"{}\"", std::env::current_exe().unwrap_or_default().display()));
+            let exe = win::wide(format!("\"{}\" --background", std::env::current_exe().unwrap_or_default().display()));
             RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("jabjor"), REG_SZ.0, Some(exe.as_ptr() as _), (exe.len() * 2) as u32)
         };
         if r.is_err() {
@@ -523,6 +523,9 @@ fn main() -> Result<()> {
         )?;
         lang::reload();
         tray(h, NIM_ADD);
+        if !std::env::args().any(|a| a == "--background") {
+            balloon(h, tr("jabjor is running", "jabjor เปิดอยู่แล้ว"), tr("Press PrintScreen to capture", "กด PrintScreen เพื่อแคป"));
+        }
         hook::start(h);
         // Works even while an administrator window has focus, where the hook cannot see keys.
         if let Err(e) = RegisterHotKey(Some(h), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S.0 as u32) {

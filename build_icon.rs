@@ -1,5 +1,5 @@
 //! Shared build script: gives each program its icon, drawn by the same code as the tray icon.
-fn main() {
+pub fn main() {
     println!("cargo:rerun-if-changed=../../build_icon.rs");
     let sizes = [16i32, 24, 32, 48, 256];
     let mut head = vec![0u8, 0, 1, 0, sizes.len() as u8, 0];
@@ -20,5 +20,10 @@ fn main() {
     head.extend(body);
     let ico = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("app.ico");
     std::fs::write(&ico, head).unwrap();
-    winresource::WindowsResource::new().set_icon(ico.to_str().unwrap()).compile().unwrap();
+    // Runs as the user who started it and never asks for administrator rights.
+    let manifest = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
+</assembly>"#;
+    winresource::WindowsResource::new().set_icon(ico.to_str().unwrap()).set_manifest(manifest).compile().unwrap();
 }

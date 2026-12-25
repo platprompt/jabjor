@@ -14,8 +14,10 @@ use windows::{
 /// Longest picture: enough for almost any article, small enough to open and edit.
 const MAX_ROWS: usize = 30_000;
 const MAX_BYTES: usize = 240 << 20;
-const HINT_W: i32 = 372;
+const HINT_W: i32 = 430;
 const HINT_H: i32 = 44;
+/// The left part, which shows the size and is drawn again at every step.
+const SIZE_W: i32 = 160;
 pub const MIN_SIZE: (i32, i32) = (100, 200);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -38,7 +40,8 @@ enum Ask {
 }
 thread_local! {
     static ASK: Cell<Ask> = const { Cell::new(Ask::Go) };
-    static ROWS: Cell<usize> = const { Cell::new(0) };
+    /// Width and height of the picture so far.
+    static SIZE: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -73,7 +76,8 @@ unsafe fn draw(dc: HDC) {
     let (font, bold) = (win::ui_font(14, false), win::ui_font(14, true));
     let all = RECT { left: 0, top: 0, right: HINT_W, bottom: HINT_H };
     win::fill(dc, all, win::BLACK);
-    win::text(dc, bold, &format!("{} px", ROWS.get()), RECT { left: 18, ..all }, win::WHITE, DT_LEFT);
+    let (w, h) = SIZE.get();
+    win::text(dc, bold, &format!("{w} × {h} px"), RECT { left: 18, ..all }, win::WHITE, DT_LEFT);
     let mut x = HINT_W - 14;
     for (key, what) in [("Esc", tr("Cancel", "ยกเลิก")), ("Enter", tr("Stop here", "พอแค่นี้"))] {
         x -= win::text_width(dc, font, what);
@@ -176,7 +180,7 @@ fn settled(r: RECT, before: &Marks) -> Result<Image> {
 pub fn run(r: RECT, mouse: POINT) -> Result<Option<(Image, End)>> {
     let mut old = POINT::default();
     ASK.set(Ask::Go);
-    ROWS.set((r.bottom - r.top) as usize);
+    SIZE.set(((r.right - r.left) as usize, (r.bottom - r.top) as usize));
     let hint = unsafe {
         let _ = GetCursorPos(&mut old);
         let class = w!("jabjor.Scroll");
@@ -249,9 +253,9 @@ fn page(r: RECT, mouse: POINT, hint: HWND) -> Result<(Stitch, End)> {
                 let one = d as f32 / notches as f32;
                 (per, last) = (one.max(last), one);
                 notches = ((s.reach() as f32 / per) as i32).clamp(1, 15);
-                ROWS.set(s.height());
+                SIZE.set((s.width(), s.height()));
                 unsafe {
-                    let _ = InvalidateRect(Some(hint), Some(&RECT { left: 0, top: 0, right: 110, bottom: HINT_H }), false);
+                    let _ = InvalidateRect(Some(hint), Some(&RECT { left: 0, top: 0, right: SIZE_W, bottom: HINT_H }), false);
                 }
             }
             Step::Still => {
@@ -268,4 +272,37 @@ fn page(r: RECT, mouse: POINT, hint: HWND) -> Result<(Stitch, End)> {
         }
     }
     Ok((s, End::Done))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The largest size fits beside the keys. JAB_LOOK names a folder to keep the pictures in.
+    #[test]
+    fn size_and_keys_fit_in_the_bar() {
+        for thai in [false, true] {
+            jab_core::lang::show(thai);
+            SIZE.set((3840, 29_999));
+            unsafe {
+                let dc = CreateCompatibleDC(None);
+                let mut bits = std::ptr::null_mut();
+                let bmp = CreateDIBSection(Some(dc), &win::dib_info(HINT_W, HINT_H), DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+                let old = SelectObject(dc, bmp.into());
+                draw(dc);
+                let _ = GdiFlush();
+                let mut px = std::slice::from_raw_parts(bits as *const u8, (HINT_W * HINT_H * 4) as usize).to_vec();
+                px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+                // Nothing touches the line between the two parts.
+                for row in px.chunks_exact(HINT_W as usize * 4) {
+                    assert!(row[(SIZE_W as usize - 6) * 4..SIZE_W as usize * 4].chunks(4).all(|p| p[0] == 0));
+                }
+                if let Some(k) = std::env::var_os("JAB_LOOK") {
+                    let _ = Image { w: HINT_W as u32, h: HINT_H as u32, px }.save_png(&std::path::Path::new(&k).join(format!("scroll-{thai}.png")));
+                }
+                SelectObject(dc, old);
+                let _ = DeleteObject(bmp.into());
+                let _ = DeleteDC(dc);
+            }
+        }
+    }
 }

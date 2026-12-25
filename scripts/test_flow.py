@@ -23,7 +23,7 @@ def restore():
     u.CloseClipboard()
 p = home(tempfile.mkdtemp(prefix="jab-flow-"), open_editor=True, copy_to_clipboard=clip, record_system_audio=False)
 vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
-app = start("jabjor.exe"); h = find("jabjor.Capture"); time.sleep(0.6)
+app = start("jabjor.exe", "--background"); h = find("jabjor.Capture"); time.sleep(0.6)
 try:
     key(0x2C); o = find("jabjor.Overlay", 3); time.sleep(0.2); t = time.time()
     mouse_drag(o, (300 - vx, 200 - vy), (900 - vx, 600 - vy)); f = wait_new(p, 1); e = find("jabjor.Editor", 8)

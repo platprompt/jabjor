@@ -25,7 +25,7 @@ ok = True
 def check(name, cond, info=""):
     global ok; ok &= bool(cond); print("PASS" if cond else "FAIL", name, info, flush=True)
 if u.FindWindowW("jabjor.Capture", None): sys.exit("jabjor is already running; close it first")
-p = home(tempfile.mkdtemp(prefix="jab-scroll-")); app = start("jabjor.exe"); cap = find("jabjor.Capture"); time.sleep(0.5)
+p = home(tempfile.mkdtemp(prefix="jab-scroll-")); app = start("jabjor.exe", "--background"); cap = find("jabjor.Capture"); time.sleep(0.5)
 vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
 old = W.POINT(); u.GetCursorPos(C.byref(old))
 def begin(b, long=True):
@@ -39,7 +39,7 @@ def watch():
     for f in (g.CreateCompatibleDC, g.CreateCompatibleBitmap, g.SelectObject): f.restype = C.c_void_p
     mem = C.c_void_p(g.CreateCompatibleDC(dc)); bmp = C.c_void_p(g.CreateCompatibleBitmap(dc, 230, 1)); g.SelectObject(mem, bmp)
     while u.IsWindow(s) and u.GetWindowRect(s, C.byref(r)):
-        g.BitBlt(mem, 0, 0, 230, 1, dc, r.left + 140, r.top + 14, 0xCC0020); row = [g.GetPixel(mem, x, 0) for x in range(0, 230, 6)]
+        g.BitBlt(mem, 0, 0, 230, 1, dc, r.left + 165, r.top + 14, 0xCC0020); row = [g.GetPixel(mem, x, 0) for x in range(0, 230, 6)]
         if not u.IsWindow(s): break
         first = first or row; looks += 1; blinks += row != first
     g.DeleteDC(mem); g.DeleteObject(bmp); u.ReleaseDC(None, dc); return looks, blinks

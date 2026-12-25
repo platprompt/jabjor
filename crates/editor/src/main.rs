@@ -5,7 +5,7 @@ mod paint;
 mod render;
 
 use app::*;
-use render::{ink_on, Gfx, FONT, PAD};
+use render::{ink_on, Gfx, PAD};
 use jab_core::{doc::*, image::Image, lang::{self, tr}, log, store, win, CLASS_CAPTURE, CLASS_EDITOR, COPYDATA_OPEN, MSG_TRIGGER};
 use std::{
     cell::{Cell, RefCell},
@@ -288,7 +288,7 @@ fn start_typing(h: HWND, id: u32, before: Doc, new: bool) {
         let Ok(e) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), PCWSTR(text.as_ptr()), style, 0, 0, 10, 10, Some(h), Some(HMENU(EDIT_ID as _)), inst, None) else {
             return;
         };
-        let font = CreateFontW(-((item.font * z).round() as i32).max(8), 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, FONT);
+        let font = CreateFontW(-((item.font * z).round() as i32).max(8), 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, win::ui_face());
         let brush = CreateSolidBrush(bgr(paper));
         PAPER.set((bgr(paper), bgr(ink), brush));
         SendMessageW(e, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(0)));
