@@ -1,0 +1,69 @@
+use serde::{Deserialize, Serialize};
+use std::{fs, path::PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Where captures are kept. Empty means Pictures\jabjor.
+    pub folder: String,
+    pub own_print_screen: bool,
+    pub open_editor: bool,
+    pub copy_to_clipboard: bool,
+    pub include_cursor: bool,
+    pub delay_seconds: u32,
+    pub record_system_audio: bool,
+    pub record_microphone: bool,
+    pub record_cursor: bool,
+    pub record_fps: u32,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            own_print_screen: true,
+            open_editor: true,
+            copy_to_clipboard: true,
+            include_cursor: false,
+            delay_seconds: 5,
+            record_system_audio: true,
+            record_microphone: false,
+            record_cursor: true,
+            record_fps: 30,
+        }
+    }
+}
+
+pub fn app_dir() -> PathBuf {
+    let base = std::env::var_os("JABJOR_HOME").map(PathBuf::from).unwrap_or_else(|| {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(crate::APP_NAME)
+    });
+    let _ = fs::create_dir_all(&base);
+    base
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        // A damaged file must never stop the app from starting.
+        fs::read_to_string(app_dir().join("settings.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) {
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            if let Err(e) = crate::image::write_atomic(&app_dir().join("settings.json"), s.as_bytes()) {
+                crate::log::write(&format!("settings not saved: {e}"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn missing_fields_take_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"include_cursor":true}"#).unwrap();
+        assert!(s.include_cursor && s.own_print_screen && s.record_fps == 30);
+    }
+}

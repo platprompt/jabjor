@@ -1,0 +1,69 @@
+"""Drive the built programs through real Windows messages, for tests."""
+import ctypes as C, ctypes.wintypes as W, json, os, subprocess, sys, time, pathlib
+u = C.WinDLL("user32", use_last_error=True); k = C.WinDLL("kernel32"); psapi = C.WinDLL("psapi")
+u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
+u.FindWindowW.restype = W.HWND
+u.PostMessageW.argtypes = u.SendMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+TRIGGER, REC_STOP = 0x8000 + 41, 0x8000 + 40
+BIN = pathlib.Path(os.environ.get("JAB_BIN") or pathlib.Path(__file__).parent.parent / "dist")
+
+def find(cls, wait=5.0):
+    end = time.time() + wait
+    while True:
+        h = u.FindWindowW(cls, None)
+        if h or time.time() > end: return h
+        time.sleep(0.02)
+def gone(cls, wait=5.0):
+    end = time.time() + wait
+    while u.FindWindowW(cls, None):
+        if time.time() > end: return False
+        time.sleep(0.02)
+    return True
+def post(h, m, w=0, l=0): u.PostMessageW(h, m, w, l)
+def xy(x, y): return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+def mouse_drag(h, a, b, steps=8):
+    post(h, 0x200, 0, xy(*a)); post(h, 0x201, 1, xy(*a))
+    for n in range(1, steps + 1):
+        post(h, 0x200, 1, xy(*(a[i] + (b[i] - a[i]) * n // steps for i in (0, 1)))); time.sleep(0.01)
+    post(h, 0x202, 0, xy(*b))
+def click(h, x, y): mouse_drag(h, (x, y), (x, y), 1)
+def key(vk, mods=()):
+    for m in mods: u.keybd_event(m, 0, 0, 0)
+    u.keybd_event(vk, 0, 1 if vk == 0x2C else 0, 0); time.sleep(0.03)
+    u.keybd_event(vk, 0, 3 if vk == 0x2C else 2, 0)
+    for m in reversed(mods): u.keybd_event(m, 0, 2, 0)
+class PMC(C.Structure):
+    _fields_ = [("cb", W.DWORD), ("pf", W.DWORD)] + [(n, C.c_size_t) for n in
+        ("peak_ws", "ws", "a", "b", "c", "d", "pagefile", "peak_pagefile", "private")]
+def memory(pid):
+    h = k.OpenProcess(0x1000 | 0x10, False, pid); m = PMC(cb=C.sizeof(PMC))
+    k.K32GetProcessMemoryInfo(W.HANDLE(h), C.byref(m), m.cb); k.CloseHandle(W.HANDLE(h))
+    return {"working_set_mb": round(m.ws / 2**20, 1), "private_mb": round(m.private / 2**20, 1), "peak_mb": round(m.peak_ws / 2**20, 1)}
+def home(path, **settings):
+    p = pathlib.Path(path); (p / "pics").mkdir(parents=True, exist_ok=True)
+    s = dict(folder=str(p / "pics"), open_editor=False, copy_to_clipboard=False); s.update(settings)
+    (p / "settings.json").write_text(json.dumps(s), encoding="utf-8")
+    os.environ["JABJOR_HOME"] = str(p)
+    return p
+def start(exe, *args): return subprocess.Popen([str(BIN / exe), *map(str, args)])
+def pictures(p, ext="png"): return sorted((p / "pics").rglob("*." + ext))
+def wait_new(p, n, ext="png", wait=5.0):
+    end = time.time() + wait
+    while len(pictures(p, ext)) < n and time.time() < end: time.sleep(0.02)
+    return pictures(p, ext)
+def size(png):
+    b = open(png, "rb").read(24); return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
+def shot(hwnd, out):
+    """Picture of one window, taken from the window itself, so nothing else on screen is included."""
+    import zlib, struct
+    g = C.WinDLL("gdi32"); r = W.RECT(); u.GetClientRect(hwnd, C.byref(r)); w, h = r.right, r.bottom
+    for f in (u.GetDC, g.CreateCompatibleDC, g.CreateCompatibleBitmap, g.SelectObject): f.restype = C.c_void_p
+    s = C.c_void_p(u.GetDC(None)); d = C.c_void_p(g.CreateCompatibleDC(s)); b = C.c_void_p(g.CreateCompatibleBitmap(s, w, h))
+    old = C.c_void_p(g.SelectObject(d, b)); u.PrintWindow(W.HWND(hwnd), d, 3); g.SelectObject(d, old)
+    hdr = struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0) + b"\0" * 12
+    buf = C.create_string_buffer(w * h * 4); g.GetDIBits(d, b, 0, h, buf, hdr, 0)
+    g.DeleteObject(b); g.DeleteDC(d); u.ReleaseDC(None, s)
+    raw = bytearray(w * h * 3); raw[0::3], raw[1::3], raw[2::3] = buf.raw[2::4], buf.raw[1::4], buf.raw[0::4]
+    rows = b"".join(b"\0" + raw[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    ch = lambda t, x: struct.pack(">I", len(x)) + t + x + struct.pack(">I", zlib.crc32(t + x))
+    open(out, "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(rows, 1)) + ch(b"IEND", b""))
