@@ -48,6 +48,11 @@ try:
     flat = out / "export.png"
     code = subprocess.run([str(BIN / "jabjor-editor.exe"), "--export", str(pic), str(flat)]).returncode
     check("export has the cropped size", code == 0 and size(flat) == (round(c["w"]), round(c["h"])), size(flat))
+    with Clipboard() as clip:
+        if clip.usable:
+            tool("R"); q = at(40, 640); tool("I"); post(h, 0x200, 0, xy(*q)); time.sleep(0.1); shot(h, out / "editor-pick.png"); click(h, *q); time.sleep(0.15); got = clip.text()
+            check("the dropper copies a colour of the picture", got and len(got) == 7 and got[0] == "#", got); shot(h, out / "editor-picked.png")
+        else: print("SKIP dropper: something other than text is on the clipboard")
     second = start("jabjor-editor.exe", d / "jabjor_20261224_090000_000.png"); check("second launch reuses the window", second.wait(5) == 0 and app.poll() is None)
     time.sleep(0.5); b = C.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200); check("and shows the new picture", "20261224" in b.value, b.value)
     before = doc(); post(h, 0x100, ord("R")); time.sleep(0.05)

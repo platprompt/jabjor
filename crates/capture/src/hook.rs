@@ -29,7 +29,7 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let vk = VIRTUAL_KEY((*(l.0 as *const KBDLLHOOKSTRUCT)).vkCode as u16);
         let press = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         let overlay = OVERLAY.load(Relaxed);
-        if overlay != 0 && matches!(vk, VK_ESCAPE | VK_RETURN | VK_V | VK_L | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+        if overlay != 0 && matches!(vk, VK_ESCAPE | VK_RETURN | VK_V | VK_L | VK_C | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
             if press {
                 let _ = PostMessageW(Some(HWND(overlay as _)), WM_KEYDOWN, WPARAM(vk.0 as usize), LPARAM(0));
             }

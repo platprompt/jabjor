@@ -80,6 +80,12 @@ pub fn list(root: &Path) -> Vec<Entry> {
     v
 }
 
+/// A recording was cut off and still has its working name.
+pub fn unfinished(root: &Path) -> bool {
+    let months = fs::read_dir(root).into_iter().flatten().flatten();
+    months.flat_map(|d| fs::read_dir(d.path()).into_iter().flatten().flatten()).any(|f| f.file_name().to_string_lossy().starts_with("rec-"))
+}
+
 pub fn load_doc(png: &Path) -> Doc {
     fs::read_to_string(png.with_extension("json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }

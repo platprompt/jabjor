@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::{Dwm::*, Gdi::*},
-        System::{Com::CoTaskMemFree, DataExchange::*, LibraryLoader::*, Memory::*, Ole::CF_DIB, Registry::*},
+        System::{Com::CoTaskMemFree, DataExchange::*, LibraryLoader::*, Memory::*, Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT}, Registry::*},
         UI::{HiDpi::*, Shell::*, WindowsAndMessaging::*},
     },
 };
@@ -123,21 +123,26 @@ unsafe fn put(format: u32, parts: &[&[u8]]) -> Result<()> {
     Ok(())
 }
 
+/// Take the clipboard, waiting at most half a second for a program that holds it.
+unsafe fn clipboard(fill: impl FnOnce() -> Result<()>) -> Result<()> {
+    let mut open = OpenClipboard(None);
+    for _ in 0..25 {
+        if open.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        open = OpenClipboard(None);
+    }
+    open?;
+    let result = EmptyClipboard().and_then(|_| fill());
+    let _ = CloseClipboard();
+    result
+}
+
 /// Put a picture on the clipboard as a bitmap (every app) and as PNG (browsers, chat apps).
 pub fn copy_image(img: &Image, png: Option<&[u8]>) -> Result<()> {
     unsafe {
-        // Another app may hold the clipboard for a moment; wait at most half a second.
-        let mut open = OpenClipboard(None);
-        for _ in 0..25 {
-            if open.is_ok() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            open = OpenClipboard(None);
-        }
-        open?;
-        let result = (|| {
-            EmptyClipboard()?;
+        clipboard(|| {
             let mut hdr = dib_info(img.w as i32, img.h as i32).bmiHeader;
             hdr.biHeight = img.h as i32;
             hdr.biSizeImage = img.px.len() as u32;
@@ -149,9 +154,23 @@ pub fn copy_image(img: &Image, png: Option<&[u8]>) -> Result<()> {
                 put(RegisterClipboardFormatW(w!("PNG")), &[p])?;
             }
             Ok(())
-        })();
-        let _ = CloseClipboard();
-        result
+        })
+    }
+}
+fn bytes(t: &[u16]) -> Vec<u8> {
+    t.iter().flat_map(|c| c.to_le_bytes()).collect()
+}
+pub fn copy_text(t: &str) -> Result<()> {
+    unsafe { clipboard(|| put(CF_UNICODETEXT.0 as u32, &[&bytes(&wide(t))])) }
+}
+/// Copy a file the way Explorer does, ready to paste into a folder or a chat.
+pub fn copy_file(p: &std::path::Path) -> Result<()> {
+    let head = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, fWide: true.into(), ..Default::default() };
+    let mut list = wide(p);
+    list.push(0);
+    unsafe {
+        let head = std::slice::from_raw_parts(&head as *const _ as *const u8, size_of::<DROPFILES>());
+        clipboard(|| put(CF_HDROP.0 as u32, &[head, &bytes(&list)]))
     }
 }
 

@@ -1,6 +1,6 @@
 # jabjor
 
-A small screen capture tool for Windows: pictures, long scrolling pages and video, with an editor for arrows, boxes, text, steps, highlights and blur. Written in Rust, three programs of about 1 MB each, no account, nothing sent anywhere.
+A small screen capture tool for Windows: pictures, long scrolling pages and video with sound and camera, with an editor for arrows, boxes, text, steps, highlights and blur that also cuts video. Written in Rust, three small programs, no account, no watermark, no time limit, nothing sent anywhere.
 
 ![The jabjor editor](docs/editor.png)
 
@@ -23,14 +23,40 @@ jabjor waits beside the clock; right-click its icon for the menu.
 
 | Key | What it does |
 |---|---|
-| PrintScreen | Drag an area or click a window. Enter takes the whole screen, L switches to a long page, V to video, Esc cancels |
+| PrintScreen | Drag an area or click a window. Enter takes the whole screen, L switches to a long page, V to video, C copies the colour under the mouse, Esc cancels |
 | Ctrl+Shift+PrintScreen | Long page: click a web page and it scrolls down and joins everything into one picture |
 | Ctrl+PrintScreen | The screen the mouse is on |
 | Alt+PrintScreen | The window in use |
-| Shift+PrintScreen | Record video. Press again to stop |
+| Shift+PrintScreen | Record video: choose the area, then what to record. Press again to stop |
 | Ctrl+Alt+S | Spare key that also works over administrator windows |
 
 A long page starts from what is on screen and goes down, so scroll to the top first to get all of it. While it runs, Enter stops there and keeps the picture, Esc throws it away. Bars that stay in place, such as a page header or chat button, appear once. The longest picture is 30,000 pixels.
+
+### Recording
+
+Before a recording starts, a panel asks what to record: microphone, computer sound and camera, each with its own switch, device and, for sound, loudness from 0 to 200 %. A line under each slider moves with the sound, so you see that the microphone works before you begin. There is a choice of 30 or 60 frames per second, a countdown, the mouse pointer, and a ring that shows clicks. Enter starts. Your choices are remembered; to skip the panel, turn off **Ask before each recording** in the tray menu.
+
+While recording, the small bar pauses, stops or discards, and turns the microphone, computer sound and camera on and off. The camera picture can be dragged anywhere inside the area and made larger or smaller with the mouse wheel. The bar itself is not in the video. If the microphone gives no sound at all, the bar says so.
+
+A recording that is cut off, by a crash or a power failure, is saved up to that point the next time jabjor runs. Recording stops by itself before the drive is full, and the PC does not go to sleep meanwhile.
+
+### Cutting a video
+
+Videos open in the editor. Drag on the film strip under the video to choose a part, then **Cut out** or **Keep only this**. Cuts can be undone, and brought back later: they are a list beside the file, and the original video is never changed. **Save** writes a new MP4, or a GIF without sound. **Copy** gives the cut video to paste into a chat or folder. **Save frame** puts the picture you see into the library in full size.
+
+| Key | What it does |
+|---|---|
+| Space | Play or pause |
+| Left, Right | One frame back or forward, with Shift one second |
+| I, O | Start and end of the choice here |
+| Delete | Cut out the choice |
+| F | Save this frame as a picture |
+
+### Colours
+
+Press C while choosing an area to copy the colour under the mouse, such as `#1E88E5`. In the editor, press I and click the picture: the colour is copied and the pen in use takes it.
+
+### Your files
 
 Pictures and videos are kept in `Pictures\jabjor\year-month`. What you draw is saved in a `.json` file beside the picture and the original is never changed. **The original file still shows whatever you blurred**, so share with *Copy* or *Save*, not by sending the original.
 
@@ -46,6 +72,7 @@ cargo test --workspace
 | Part | What it holds |
 |---|---|
 | `crates/core` | Pictures, drawings and undo, library, settings, language, clipboard |
+| `crates/media` | Reading, cutting and repairing video, GIF |
 | `crates/capture` | `jabjor.exe`: tray icon, keys, choosing an area, long pages |
 | `crates/editor` | `jabjor-editor.exe`: runs only while its window is open |
 | `crates/recorder` | `jabjor-recorder.exe`: H.264 and AAC in MP4 |
@@ -53,19 +80,22 @@ cargo test --workspace
 
 They are separate processes, so one failing does not take the others with it.
 
-`scripts/test_*.py` drive the real programs on your own screen, so leave the mouse alone while they run and quit jabjor first. They test what is in `dist`; set `JAB_BIN` to test another folder. `test_scroll.py` also needs Playwright and Pillow, and compares each long page with the browser's own full-page picture. `test_setup.py` installs, updates and removes jabjor for real, and stops if you already have it installed.
+`scripts/test_*.py` drive the real programs on your own screen, so leave the mouse alone while they run and quit jabjor first. `test_panel.py` uses your microphone and camera for a few seconds and deletes the result. They test what is in `dist`; set `JAB_BIN` to test another folder. `test_scroll.py` also needs Playwright and Pillow, and compares each long page with the browser's own full-page picture. `test_setup.py` installs, updates and removes jabjor for real, and stops if you already have it installed.
 
 The interface uses LINE Seed Sans TH when it is installed, otherwise Leelawadee UI, which every Windows has.
 
 ## Not there yet
 
-Text recognition, cutting out the middle of a picture, trimming video, GIF, webcam. A recording that is cut off by a power failure cannot be opened.
+Text recognition, cutting out the middle of a picture, drawing on the screen while recording, a separate sound track for each source. Notifications from other programs are recorded if they appear in the area, so turn on Do not disturb in Windows first.
 A sidebar that stays in place while the page scrolls repeats down a long picture.
 
 ## ภาษาไทย
 
 โปรแกรมแคปจอ แคปหน้าเว็บยาว แก้ภาพ และอัดวิดีโอสำหรับ Windows
 [ดาวน์โหลด jabjor-setup.exe](https://github.com/platprompt/jabjor/releases/latest/download/jabjor-setup.exe) เปิดแล้วกด Install เสร็จแล้วกด PrintScreen ได้เลย
+**อัดวิดีโอ** กด Shift+PrintScreen เลือกพื้นที่ แล้วเลือกไมค์ เสียงคอม และกล้อง แต่ละอย่างปิดเปิดได้ทั้งก่อนอัดและระหว่างอัด
+**ตัดวิดีโอ** เปิดวิดีโอใน Editor ลากบนแถบด้านล่างเพื่อเลือกช่วง แล้วกดตัดทิ้งหรือเก็บเฉพาะช่วงนี้ บันทึกเป็น MP4 หรือ GIF ได้ ไฟล์ต้นฉบับยังอยู่ครบ
+**ดูดสี** กด C ตอนแคป หรือกด I ใน Editor แล้วคลิกที่ภาพ
 ถ้า Windows ขึ้นหน้าต่างสีน้ำเงิน ให้กด **More info** แล้วกด **Run anyway** เพราะไฟล์ยังไม่มีใบรับรองแบบเสียเงิน
 เปลี่ยนเมนูเป็นไทยได้ที่ไอคอนข้างนาฬิกา คลิกขวา เลือก **Language** แล้วเลือก **ไทย**
 ไฟล์ต้นฉบับในคลังภาพยังเห็นส่วนที่เบลอไว้ เวลาส่งให้คนอื่นให้ใช้ปุ่มคัดลอกหรือบันทึก

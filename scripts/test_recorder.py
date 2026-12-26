@@ -5,12 +5,14 @@ def check(name, cond, info=""):
     global ok; ok &= bool(cond); print("PASS" if cond else "FAIL", name, info)
 def probe(f): return json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-count_frames", "-of", "json", f], capture_output=True, text=True).stdout)
 if u.FindWindowW("jabjor.Recorder", None): sys.exit("A recording is already running")
-p = home(tempfile.mkdtemp(prefix="jab-rec-"), record_microphone="--mic" in sys.argv)
+p = home(tempfile.mkdtemp(prefix="jab-rec-"), record_microphone="--mic" in sys.argv, record_clicks=True)
 here = pathlib.Path(__file__).parent
 scene = subprocess.Popen([sys.executable, str(here / "scene.py"), "6500", "18000"]); time.sleep(1.2)
 app = start("jabjor-recorder.exe", "--rect", "200,200,640,360"); bar = find("jabjor.Recorder", 8); check("recorder starts", bar); log = p / "log.txt"; t = time.time()
 while time.time() - t < 12 and not (log.exists() and "started" in log.read_text(encoding="utf-8")): time.sleep(0.01)
-t1 = time.time(); time.sleep(6); mem = memory(app.pid); print("memory", mem)
+t1 = time.time(); time.sleep(3)
+was = W.POINT(); u.GetCursorPos(C.byref(was)); u.SetCursorPos(420, 420); time.sleep(0.05); clicked = time.time() - t1; u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); time.sleep(0.6); u.SetCursorPos(was.x, was.y)
+time.sleep(max(0, 6 - (time.time() - t1))); mem = memory(app.pid); print("memory", mem)
 k32 = C.WinDLL("kernel32"); ph = k32.OpenProcess(0x1000, False, app.pid)
 def cpu():
     a = [C.c_ulonglong() for _ in range(4)]; k32.GetProcessTimes(W.HANDLE(ph), *map(C.byref, a)); return (a[2].value + a[3].value) / 1e7
@@ -30,6 +32,8 @@ def px(x, y, at): return tuple(subprocess.run(["ffmpeg", "-v", "error", "-ss", s
 a, b = px(100, 100, 1), px(500, 100, 1)
 near = lambda c, w: len(c) == 3 and max(abs(c[k] - w[k]) for k in range(3)) <= 8
 check("colours are right", near(a, (229, 56, 59)) and near(b, (30, 136, 229)), f"red {a} blue {b}")
+def white(at): r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{at:.2f}", "-i", str(v[0]), "-frames:v", "1", "-vf", "crop=88:88:176:176,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout; return sum(b > 200 for b in r)
+rings = [white(clicked + d) for d in (-0.5, 0.05, 0.1, 0.15, 0.2, 0.6, 0.9, 1.2)]; check("a ring shows where the mouse is clicked", max(rings[1:5]) > 150 and rings[0] < 100 and min(rings[5:]) < 100, rings)  # the scene flashes white once, which may hit one of the last three
 raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(v[0]), "-vf", "crop=2:2:100:100,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
 flash = next((n for n in range(0, len(raw), 4) if raw[n] > 220), None)
 o = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(v[0]), "-af", "highpass=f=900,lowpass=f=1100,silencedetect=n=-45dB:d=0.2", "-vn", "-f", "null", "-"], capture_output=True, text=True).stderr

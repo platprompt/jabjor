@@ -15,6 +15,8 @@ use windows::{
 const EDGE: i32 = 6;
 const LENS: i32 = 132;
 const LENS_PX: i32 = 11;
+/// How long "Copied" is shown before the overlay closes.
+const COPIED_MS: u32 = 700;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
@@ -82,6 +84,8 @@ struct State {
     shown: Vec<RECT>,
     result: Option<Choice>,
     done: bool,
+    /// The colour was taken: whether it reached the clipboard.
+    copied: Option<bool>,
     /// Called when video is chosen, so the recorder can get ready meanwhile.
     on_video: fn(),
 }
@@ -206,6 +210,11 @@ impl State {
         }
         self.refresh(h);
     }
+    /// Colour code of the pixel under the mouse.
+    fn hex(&self) -> String {
+        let px = unsafe { GetPixel(self.bright.dc, self.mouse.x, self.mouse.y) }.0;
+        format!("#{:02X}{:02X}{:02X}", px & 255, px >> 8 & 255, px >> 16 & 255)
+    }
     fn finish(&mut self, rect: RECT) {
         let rect = clip(rect, self.bounds());
         if rect.right - rect.left > 1 && rect.bottom - rect.top > 1 {
@@ -284,11 +293,13 @@ impl State {
         for (out, stock) in [(1, BLACK_BRUSH), (0, WHITE_BRUSH)] {
             FrameRect(dc, &grow(c, out), HBRUSH(GetStockObject(stock).0));
         }
-        let px = GetPixel(self.bright.dc, mx, my).0;
-        let hex = format!("#{:02X}{:02X}{:02X}", px & 255, px >> 8 & 255, px >> 16 & 255);
         let line = |n: i32| RECT { top: l.top + LENS + 3 + n * 20, bottom: l.top + LENS + 23 + n * 20, ..l };
-        win::text(dc, self.bold, &hex, line(0), win::WHITE, DT_CENTER);
-        win::text(dc, self.font, &format!("{mx}, {my}"), line(1), win::SOFT, DT_CENTER);
+        win::text(dc, self.bold, &self.hex(), line(0), win::WHITE, DT_CENTER);
+        match self.copied {
+            Some(true) => win::text(dc, self.bold, tr("Copied", "คัดลอกแล้ว"), line(1), win::WHITE, DT_CENTER),
+            Some(false) => win::text(dc, self.bold, tr("Not copied", "คัดลอกไม่ได้"), line(1), win::WHITE, DT_CENTER),
+            None => win::text(dc, self.font, &format!("{mx}, {my}"), line(1), win::SOFT, DT_CENTER),
+        }
 
         if !self.dragging {
             self.draw_hint(dc);
@@ -302,6 +313,7 @@ impl State {
             (tr("Drag", "ลาก"), tr("area", "พื้นที่")),
             (tr("Click", "คลิก"), if self.mode == Mode::LongPage { tr("page", "หน้าเว็บ") } else { tr("window", "หน้าต่าง") }),
             ("Enter", tr("screen", "เต็มจอ")),
+            ("C", tr("copy colour", "คัดลอกสี")),
             ("Esc", tr("cancel", "ยกเลิก")),
         ];
         // A long page is one window; a whole screen does not scroll.
@@ -348,7 +360,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         return DefWindowProcW(h, m, w, l);
     }
     let s = &mut *p;
+    // The colour was taken; nothing more to choose.
+    if s.copied.is_some() && matches!(m, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP) {
+        return LRESULT(0);
+    }
     match m {
+        WM_TIMER => s.done = true,
         WM_PAINT => s.paint(h),
         WM_ERASEBKGND => return LRESULT(1),
         WM_MOUSEMOVE => {
@@ -384,6 +401,16 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             };
             match VIRTUAL_KEY(w.0 as u16) {
                 VK_ESCAPE => s.done = true,
+                _ if s.copied.is_some() => {}
+                VK_C => {
+                    let r = win::copy_text(&s.hex());
+                    if let Err(e) = &r {
+                        jab_core::log::write(&format!("colour not copied: {e}"));
+                    }
+                    s.copied = Some(r.is_ok());
+                    s.refresh(h);
+                    SetTimer(Some(h), 1, COPIED_MS, None);
+                }
                 VK_RETURN => {
                     let r = if s.mode == Mode::LongPage { s.target() } else { s.monitor() };
                     s.finish(r);
@@ -419,7 +446,7 @@ pub fn select(img: &Image, origin: POINT, mode: Mode, on_video: fn()) -> Result<
         let mut mouse = POINT::default();
         let _ = GetCursorPos(&mut mouse);
         let m = local(monitor_at(mouse));
-        let (hw, cx) = (820.min(m.right - m.left - 20), (m.left + m.right) / 2);
+        let (hw, cx) = (920.min(m.right - m.left - 20), (m.left + m.right) / 2);
         let mut s = Box::new(State {
             bright: Mem::new(img, false)?,
             dim: Mem::new(img, true)?,
@@ -437,6 +464,7 @@ pub fn select(img: &Image, origin: POINT, mode: Mode, on_video: fn()) -> Result<
             shown: vec![],
             result: None,
             done: false,
+            copied: None,
             on_video,
         });
         let h = CreateWindowExW(
@@ -480,7 +508,7 @@ mod tests {
             let (x, y) = (n as u32 % w, n as u32 / w);
             p.copy_from_slice(&if x / 80 % 2 == y / 80 % 2 { [240, 240, 240, 255] } else { [200, 120, 40, 255] });
         }
-        for (name, dragging, mode) in [("window", false, Mode::Picture), ("page", false, Mode::LongPage), ("video", false, Mode::Video), ("drag", true, Mode::Picture)] {
+        for (name, dragging, mode) in [("window", false, Mode::Picture), ("page", false, Mode::LongPage), ("video", false, Mode::Video), ("drag", true, Mode::Picture), ("colour", false, Mode::Picture)] {
             unsafe {
                 let s = State {
                     bright: Mem::new(&desk, false).unwrap(),
@@ -496,17 +524,19 @@ mod tests {
                     dragging,
                     mode,
                     tabs: Cell::default(),
-                    hint: RECT { left: 230, top: 24, right: 1050, bottom: 68 },
+                    hint: RECT { left: 180, top: 24, right: 1100, bottom: 68 },
                     font: win::ui_font(14, false),
                     bold: win::ui_font(14, true),
                     shown: vec![],
                     result: None,
                     done: false,
+                    copied: (name == "colour").then_some(true),
                     on_video: || {},
                 };
                 s.draw(s.dim.dc);
                 let _ = GdiFlush();
                 let at = |x, y| GetPixel(s.dim.dc, x, y).0;
+                assert!(["#F0F0F0", "#2878C8"].contains(&s.hex().as_str()), "{}", s.hex());
                 let t = s.target();
                 assert_eq!(t.top == 220, mode == Mode::LongPage, "{name}: only a long page picks the inner part");
                 assert_eq!(at(t.left + 5, t.top + 5), GetPixel(s.bright.dc, t.left + 5, t.top + 5).0, "{name}: selection is not dimmed");

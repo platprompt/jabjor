@@ -42,6 +42,7 @@ impl Trigger {
 const MSG_TRAY: u32 = WM_APP + 1;
 const MSG_FAILED: u32 = WM_APP + 2;
 const MSG_SAVED: u32 = WM_APP + 3;
+const MSG_RESCUED: u32 = WM_APP + 4;
 const TIMER_MENU: usize = 1;
 const TIMER_COUNT: usize = 2;
 const SETTING_BASE: usize = 100;
@@ -164,12 +165,32 @@ fn warm_recorder() {
         }
     });
 }
-/// Forget the waiting recorder. Unused, it is ended on the spot so the next one can start cleanly.
-fn release_recorder(used: bool) {
+/// Let the waiting recorder go. Unused, it is ended on the spot so the next one can start cleanly.
+/// Used, it is watched: if it dies halfway, what it recorded is saved.
+fn release_recorder(h: HWND, used: bool) {
     if let Some(mut c) = WARM.with(|w| w.borrow_mut().take()) {
-        if !used {
+        if used {
+            let h = h.0 as isize;
+            std::thread::spawn(move || {
+                if !c.wait().is_ok_and(|s| s.success()) {
+                    log::write("the recorder ended unexpectedly");
+                    rescue(h);
+                }
+            });
+        } else {
             let _ = c.kill();
             let _ = c.wait();
+        }
+    }
+}
+/// Finish recordings that a crash or power cut left behind.
+fn rescue(h: isize) {
+    if store::unfinished(&store::root(&Settings::load())) {
+        let saved = Command::new(win::sibling("jabjor-recorder.exe")).arg("--rescue").status().ok().and_then(|s| s.code()).unwrap_or(0);
+        if saved > 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as _)), MSG_RESCUED, WPARAM(0), LPARAM(0));
+            }
         }
     }
 }
@@ -186,6 +207,12 @@ fn record_area(r: RECT) -> bool {
     for _ in 0..150 {
         if let Some(w) = recorder_window() {
             let mut answer = 0;
+            unsafe {
+                // The recorder's own window should come to the front, ready for Enter.
+                let mut id = 0;
+                GetWindowThreadProcessId(w, Some(&mut id));
+                let _ = AllowSetForegroundWindow(id);
+            }
             unsafe { SendMessageTimeoutW(w, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 3000, Some(&mut answer)) };
             return answer == 1;
         }
@@ -211,7 +238,11 @@ fn long_page(h: HWND, r: RECT, mouse: POINT, s: Settings) -> Result<()> {
 }
 
 fn capture(h: HWND, t: Trigger) -> Result<()> {
-    let s = app(|a| a.settings.clone());
+    // The recorder saves its choices too, so read them fresh.
+    let s = app(|a| {
+        a.settings = Settings::load();
+        a.settings.clone()
+    });
     let v = win::virtual_screen();
     let mut p = POINT::default();
     unsafe {
@@ -235,7 +266,7 @@ fn capture(h: HWND, t: Trigger) -> Result<()> {
             }
             let img = win::grab_screen(v, s.include_cursor && mode == Mode::Picture)?;
             let choice = overlay::select(&img, POINT { x: v.left, y: v.top }, mode, warm_recorder);
-            release_recorder(matches!(&choice, Ok(Some(c)) if c.mode == Mode::Video));
+            release_recorder(h, matches!(&choice, Ok(Some(c)) if c.mode == Mode::Video));
             let Some(c) = choice? else { return Ok(()) };
             let r = c.rect;
             let there = RECT { left: r.left + v.left, top: r.top + v.top, right: r.right + v.left, bottom: r.bottom + v.top };
@@ -361,11 +392,12 @@ fn toggle_autostart() {
 
 /// English and Thai name, and the setting it turns on or off.
 type Flag = ([&'static str; 2], fn(&mut Settings) -> &mut bool);
-const FLAGS: [Flag; 7] = [
+const FLAGS: [Flag; 8] = [
     (["Use the PrintScreen key", "ใช้ปุ่ม PrintScreen"], |s| &mut s.own_print_screen),
     (["Open the editor after a capture", "เปิด Editor หลังแคป"], |s| &mut s.open_editor),
     (["Copy every capture", "คัดลอกภาพทันทีหลังแคป"], |s| &mut s.copy_to_clipboard),
     (["Mouse pointer in pictures", "ติดเคอร์เซอร์ในภาพ"], |s| &mut s.include_cursor),
+    (["Ask before each recording", "ถามก่อนอัดวิดีโอทุกครั้ง"], |s| &mut s.record_panel),
     (["Record computer sound", "อัดเสียงจากเครื่อง"], |s| &mut s.record_system_audio),
     (["Record microphone", "อัดเสียงไมโครโฟน"], |s| &mut s.record_microphone),
     (["Mouse pointer in videos", "เห็นเคอร์เซอร์ในวิดีโอ"], |s| &mut s.record_cursor),
@@ -383,7 +415,10 @@ fn show_menu(h: HWND) {
         let line = |m| {
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         };
-        let mut s = app(|a| a.settings.clone());
+        let mut s = app(|a| {
+            a.settings = Settings::load();
+            a.settings.clone()
+        });
         add(menu, Trigger::Region as usize, tr("Capture area or window\tPrtSc", "แคปพื้นที่หรือหน้าต่าง\tPrtSc"), false);
         add(menu, Trigger::Monitor as usize, tr("Capture full screen\tCtrl+PrtSc", "แคปเต็มจอ\tCtrl+PrtSc"), false);
         add(menu, Trigger::LongPage as usize, tr("Capture long page\tCtrl+Shift+PrtSc", "แคปหน้ายาว\tCtrl+Shift+PrtSc"), false);
@@ -451,6 +486,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             _ => {}
         },
         MSG_SAVED => balloon(h, tr("Captured", "แคปแล้ว"), tr("Saved in the library", "บันทึกในคลังภาพแล้ว")),
+        MSG_RESCUED => balloon(h, tr("Recording saved", "บันทึกวิดีโอให้แล้ว"), tr("It was cut off, but everything up to then is in the library", "วิดีโอที่อัดค้างไว้อยู่ในคลังแล้ว ครบถึงตอนที่หยุด")),
         MSG_FAILED => match w.0 {
             1 => balloon(h, tr("Picture not saved", "บันทึกภาพไม่ได้"), tr("Check the drive's free space and access to the picture folder", "เช็คพื้นที่ว่างของไดรฟ์และสิทธิ์ของโฟลเดอร์ภาพ")),
             2 => balloon(h, tr("Picture not copied", "คัดลอกภาพไม่ได้"), tr("Another program is using the clipboard. The picture is saved", "มีโปรแกรมอื่นใช้คลิปบอร์ดอยู่ แต่ภาพบันทึกไว้แล้ว")),
@@ -527,6 +563,8 @@ fn main() -> Result<()> {
             balloon(h, tr("jabjor is running", "jabjor เปิดอยู่แล้ว"), tr("Press PrintScreen to capture", "กด PrintScreen เพื่อแคป"));
         }
         hook::start(h);
+        let raw = h.0 as isize;
+        std::thread::spawn(move || rescue(raw));
         // Works even while an administrator window has focus, where the hook cannot see keys.
         if let Err(e) = RegisterHotKey(Some(h), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S.0 as u32) {
             log::write(&format!("backup key Ctrl+Alt+S is taken: {e}"));

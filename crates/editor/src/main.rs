@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 //! Window, menus, dialogs and text entry of the editor. Closing the window ends the process.
 mod app;
+mod clip;
 mod paint;
 mod render;
 
 use app::*;
+use clip::{Goal, MSG_CLIP};
 use render::{ink_on, Gfx, PAD};
 use jab_core::{doc::*, image::Image, lang::{self, tr}, log, store, win, CLASS_CAPTURE, CLASS_EDITOR, COPYDATA_OPEN, MSG_TRIGGER};
 use std::{
@@ -21,10 +23,10 @@ use windows::{
         Graphics::{Dwm::*, Gdi::*},
         System::{Com::*, DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW, Threading::*},
         UI::{
-            Controls::{Dialogs::*, *},
+            Controls::*,
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::*,
-            Shell::*,
+            Shell::{Common::COMDLG_FILTERSPEC, *},
             WindowsAndMessaging::*,
         },
     },
@@ -36,6 +38,7 @@ const MSG_FIT_EDIT: u32 = WM_APP + 3;
 const MSG_OPEN: u32 = WM_APP + 4;
 const TIMER_SAVE: usize = 1;
 const TIMER_TOAST: usize = 2;
+const TIMER_CLIP: usize = 3;
 const EDIT_ID: usize = 77;
 
 struct Typing {
@@ -138,7 +141,27 @@ fn perform(h: HWND, l: Later) {
             }
         }
         Later::EntryMenu(n) => entry_menu(h, n),
-        Later::Launch(p) => shell_open(&p, None),
+        Later::Attach => {
+            with(h, |a| {
+                if let Some(c) = &mut a.clip {
+                    c.attach(h);
+                }
+            });
+            place_screen(h);
+            unsafe {
+                SetTimer(Some(h), TIMER_CLIP, 30, None);
+            }
+        }
+        Later::CopyFile(p) => {
+            let r = win::copy_file(&p);
+            with(h, |a| match r {
+                Ok(()) => a.say(tr("Video copied. Paste it into a chat or folder", "คัดลอกวิดีโอแล้ว วางในแชตหรือโฟลเดอร์ได้เลย")),
+                Err(e) => {
+                    log::write(&format!("copy file: {e}"));
+                    a.say(tr("Not copied. Another program is using the clipboard, try again", "คัดลอกไม่ได้ มีโปรแกรมอื่นใช้คลิปบอร์ดอยู่ ลองอีกครั้ง"));
+                }
+            });
+        }
         Later::Folder => {
             let p = with(h, |a| (a.path.clone(), a.root.clone()));
             match p {
@@ -177,6 +200,15 @@ fn perform(h: HWND, l: Later) {
             }
         }
     }
+}
+
+/// Keep the playing video where the layout wants it.
+fn place_screen(h: HWND) {
+    with(h, |a| {
+        if let (Some(r), Some(p)) = (a.screen(), a.clip.as_ref().and_then(|c| c.player.as_ref())) {
+            p.place(r.x as i32, r.y as i32, r.w as i32, r.h as i32);
+        }
+    });
 }
 
 /// Title bar, border and menus in the same shade as the rest of the window.
@@ -230,32 +262,48 @@ fn entry_menu(h: HWND, n: usize) {
     }
 }
 
-fn save_as(h: HWND) {
-    let Some(Some(out)) = with(h, |a| a.flattened()) else { return };
-    let stem = with(h, |a| a.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned())).flatten().unwrap_or_default();
-    let mut file = [0u16; 1024];
-    for (d, c) in file.iter_mut().zip(stem.encode_utf16()) {
-        *d = c;
-    }
-    let kinds = win::wide(tr("PNG (sharpest)\0*.png\0JPG (small file)\0*.jpg\0", "PNG (คมชัดที่สุด)\0*.png\0JPG (ไฟล์เล็ก)\0*.jpg\0"));
-    let title = win::wide(tr("Save picture as", "บันทึกภาพเป็น"));
-    let mut o = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: h,
-        lpstrFilter: PCWSTR(kinds.as_ptr()),
-        nFilterIndex: 1,
-        lpstrFile: PWSTR(file.as_mut_ptr()),
-        nMaxFile: file.len() as u32,
-        lpstrTitle: PCWSTR(title.as_ptr()),
-        lpstrDefExt: w!("png"),
-        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR,
-        ..Default::default()
+/// Ask where to save. Each kind is a name and a file ending; the first is the usual one.
+/// The dialog keeps the ending in step with the chosen kind and asks before replacing a file.
+fn ask_path(h: HWND, title: &str, kinds: [(&str, &str); 2], name: &str) -> Option<PathBuf> {
+    let ask = || unsafe {
+        let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)?;
+        let words = kinds.map(|(n, e)| (win::wide(n), win::wide(format!("*.{e}"))));
+        d.SetFileTypes(&[0, 1].map(|n| COMDLG_FILTERSPEC { pszName: PCWSTR(words[n].0.as_ptr()), pszSpec: PCWSTR(words[n].1.as_ptr()) }))?;
+        d.SetDefaultExtension(&HSTRING::from(kinds[0].1))?;
+        d.SetTitle(&HSTRING::from(title))?;
+        d.SetFileName(&HSTRING::from(format!("{name}.{}", kinds[0].1)))?;
+        d.SetOptions(d.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT)?;
+        d.Show(Some(h))?;
+        let path = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let r = path.to_string();
+        CoTaskMemFree(Some(path.0 as _));
+        Ok::<_, Error>(PathBuf::from(r?))
     };
-    if !unsafe { GetSaveFileNameW(&mut o) }.as_bool() {
+    match ask() {
+        Ok(p) => Some(p),
+        Err(e) => {
+            if e.code() != HRESULT::from_win32(ERROR_CANCELLED.0) {
+                log::write(&format!("save dialog: {e}"));
+            }
+            None
+        }
+    }
+}
+
+fn save_as(h: HWND) {
+    if with(h, |a| a.clip.is_some()) == Some(true) {
+        let stem = with(h, |a| a.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned())).flatten().unwrap_or_default();
+        let kinds = [(tr("MP4 video", "วิดีโอ MP4"), "mp4"), (tr("GIF, moving picture without sound", "GIF ภาพเคลื่อนไหวไม่มีเสียง"), "gif")];
+        let name = format!("{stem}-{}", tr("edited", "ตัดแล้ว"));
+        if let Some(p) = ask_path(h, tr("Save video as", "บันทึกวิดีโอเป็น"), kinds, &name) {
+            with(h, |a| a.write_video(Goal::Save, p));
+        }
         return;
     }
-    let len = file.iter().position(|&c| c == 0).unwrap_or(0);
-    let path = PathBuf::from(String::from_utf16_lossy(&file[..len]));
+    let Some(Some(out)) = with(h, |a| a.flattened()) else { return };
+    let stem = with(h, |a| a.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned())).flatten().unwrap_or_default();
+    let kinds = [(tr("PNG, sharpest", "PNG คมชัดที่สุด"), "png"), (tr("JPG, small file", "JPG ไฟล์เล็ก"), "jpg")];
+    let Some(path) = ask_path(h, tr("Save picture as", "บันทึกภาพเป็น"), kinds, &stem) else { return };
     let jpg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
     let r = if jpg { out.save_jpg(&path, 92) } else { out.save_png(&path) };
     with(h, |a| match r {
@@ -383,7 +431,31 @@ fn on_key(h: HWND, k: VIRTUAL_KEY) {
         }
         return;
     }
+    if with(h, |a| a.clip.is_some()) == Some(true) {
+        let go = |f: &dyn Fn(&mut clip::Clip)| {
+            with(h, |a| if let Some(c) = &mut a.clip { f(c) });
+        };
+        let second = |c: &clip::Clip| if shift { jab_media::SECOND / c.info.frame().max(1) } else { 1 };
+        match k {
+            VK_SPACE | VK_K => act(Act::Play),
+            VK_LEFT => go(&|c| c.step(-second(c))),
+            VK_RIGHT => go(&|c| c.step(second(c))),
+            VK_HOME => go(&|c| c.go(0)),
+            VK_END => go(&|c| c.go(c.info.len)),
+            VK_I => go(&|c| c.mark(false)),
+            VK_O => go(&|c| c.mark(true)),
+            VK_F => act(Act::SaveFrame),
+            VK_DELETE | VK_BACK | VK_X => act(Act::CutOut),
+            VK_ESCAPE => {
+                with(h, |a| a.escape());
+            }
+            VK_TAB => act(Act::Library),
+            _ => {}
+        }
+        return;
+    }
     match k {
+        VK_I => act(Act::Pick),
         VK_DELETE | VK_BACK => act(Act::Delete),
         VK_ESCAPE => {
             with(h, |a| a.escape());
@@ -432,6 +504,7 @@ fn resize(h: HWND) {
             }
         });
     }
+    place_screen(h);
 }
 
 fn bring_forward(h: HWND) {
@@ -544,6 +617,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 a.try_borrow().ok().and_then(|a| {
                     a.as_ref().map(|a| match a.tool {
                         _ if a.hot(p).is_some() => IDC_HAND,
+                        _ if a.clip.is_some() => {
+                            let over = a.film().grow(8.0 * a.s).has(p);
+                            let ends = a.clip.as_ref().and_then(|c| c.sel).map(|e| [a.x_of(e.0), a.x_of(e.1)]);
+                            if over && ends.is_some_and(|e| e.iter().any(|x| (x - p.x).abs() <= 7.0 * a.s)) {
+                                IDC_SIZEWE
+                            } else if over || a.screen().is_some_and(|r| r.has(p)) {
+                                IDC_HAND
+                            } else {
+                                IDC_ARROW
+                            }
+                        }
+                        _ if a.picking && a.canvas().has(p) => IDC_CROSS,
                         _ if a.space || matches!(a.drag, Drag::Pan { .. }) => IDC_SIZEALL,
                         Tool::Select => IDC_ARROW,
                         Tool::Draw(Kind::Text) if a.canvas().has(p) => IDC_IBEAM,
@@ -582,6 +667,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         MSG_FIT_EDIT => fit_edit(h),
         MSG_THUMB => {
             with(h, |a| a.take_thumbs());
+        }
+        MSG_CLIP => {
+            with(h, |a| a.clip_news());
+        }
+        WM_TIMER if w.0 == TIMER_CLIP => {
+            let moved = APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(|a| a.clip.as_mut().map(|c| c.tick()))));
+            match moved {
+                Some(None) => {
+                    let _ = KillTimer(Some(h), TIMER_CLIP);
+                }
+                Some(Some(true)) => {
+                    let _ = InvalidateRect(Some(h), None, false);
+                }
+                _ => {}
+            }
         }
         WM_TIMER if w.0 == TIMER_SAVE => {
             let _ = KillTimer(Some(h), TIMER_SAVE);
@@ -635,11 +735,28 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             finish_typing(h);
             with(h, |a| a.open(Path::new(&String::from_utf16_lossy(&b[..n]))));
         }
+        // Another program called off the shutdown.
+        WM_ENDSESSION if w.0 == 0 => {}
         WM_CLOSE | WM_ENDSESSION => {
+            if with(h, |a| a.clip.as_ref().is_some_and(|c| c.job.is_some())) == Some(true) {
+                let t = win::wide(tr("The video is still being saved. Stop it and close?", "ยังบันทึกวิดีโออยู่ หยุดแล้วปิดเลยไหม?"));
+                if m == WM_CLOSE && MessageBoxW(Some(h), PCWSTR(t.as_ptr()), w!("jabjor"), MB_YESNO | MB_ICONWARNING) != IDYES {
+                    return LRESULT(0);
+                }
+                with(h, |a| {
+                    a.act(Act::StopJob);
+                    // Long enough for the half-written file to be cleared away.
+                    if let Some(j) = a.clip.as_ref().and_then(|c| c.job.as_ref()) {
+                        let _ = j.done.recv_timeout(Duration::from_secs(2));
+                    }
+                });
+            }
             finish_typing(h);
             with(h, |a| a.flush());
             if m == WM_CLOSE {
-                let _ = DestroyWindow(h);
+                // Everything is on disk. Ending playback in order can take seconds on a busy PC, so do not wait for it.
+                let _ = ShowWindow(h, SW_HIDE);
+                let _ = TerminateProcess(GetCurrentProcess(), 0);
             }
         }
         WM_DESTROY => PostQuitMessage(0),
@@ -649,8 +766,16 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 }
 
 fn thumb_worker(h: isize, ask: std::sync::mpsc::Receiver<PathBuf>, out: std::sync::mpsc::Sender<ThumbResult>) {
+    let _ = jab_media::start();
     while let Ok(p) = ask.recv() {
-        let img = Image::load_png(&p).ok().map(|i| {
+        let video = app::is_video(&p);
+        let found = if video {
+            // A little way in: many recordings begin on an empty screen.
+            jab_media::Frames::open(&p).and_then(|f| f.at(f.info.len / 10)).ok().map(|r| r.image())
+        } else {
+            Image::load_png(&p).ok()
+        };
+        let img = found.map(|i| {
             // Of a long page, only its top: all of it would be a thin line.
             let i = if i.h > i.w * 2 { i.crop(0, 0, i.w as i32, (i.w * 56 / 100) as i32).unwrap_or(i) } else { i };
             let z = (300.0 / i.w as f32).min(168.0 / i.h as f32).min(1.0);
@@ -666,6 +791,12 @@ fn thumb_worker(h: isize, ask: std::sync::mpsc::Receiver<PathBuf>, out: std::syn
 }
 
 fn export_only(from: &str, to: &str) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if app::is_video(Path::new(from)) {
+        jab_media::start()?;
+        let len = jab_media::info(Path::new(from))?.len;
+        clip::write(Path::new(from), Path::new(to), &clip::remembered(Path::new(from), len), len, &|_| true)?;
+        return Ok(());
+    }
     let img = Image::load_png(Path::new(from))?;
     Gfx::new()?.export(&img, &store::load_doc(Path::new(from)))?.save_png(Path::new(to))?;
     Ok(())
@@ -727,6 +858,7 @@ fn main() -> Result<()> {
         )?;
         dress(h);
         let raw = h.0 as isize;
+        with(h, |a| a.window = raw);
         std::thread::spawn(move || thumb_worker(raw, asked, done));
         resize(h);
         if let Some(p) = path {

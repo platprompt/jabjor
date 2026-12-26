@@ -1,6 +1,9 @@
 //! Editor state: which picture is open, what is selected, and how input changes it.
 //! Nothing here opens dialogs or child windows; those are queued in `later` and run by `main`.
-use crate::render::{Gfx, Patches, PAD};
+use crate::{
+    clip::{self, Clip, Goal, Hold},
+    render::{Gfx, Patches, PAD},
+};
 use jab_core::{lang::{self, tr}, 
     doc::*,
     image::Image,
@@ -70,6 +73,14 @@ pub enum Act {
     Theme,
     Language,
     Open(usize),
+    /// Take a colour from the picture.
+    Pick,
+    Play,
+    CutOut,
+    KeepOnly,
+    BringBack,
+    SaveFrame,
+    StopJob,
 }
 
 /// Work that opens a menu, dialog or child window and so must run outside the state borrow.
@@ -79,7 +90,9 @@ pub enum Later {
     SizeMenu,
     DayMenu,
     EntryMenu(usize),
-    Launch(PathBuf),
+    /// Set up playback for the video just opened.
+    Attach,
+    CopyFile(PathBuf),
     Folder,
     NewCapture,
     Title,
@@ -94,6 +107,8 @@ pub enum Drag {
     CropNew(Pt),
     CropGrip(Grip),
     CropMove(Pt),
+    /// On the timeline of a video.
+    Time,
 }
 
 pub struct Thumb {
@@ -115,6 +130,12 @@ pub struct App {
 
     pub path: Option<PathBuf>,
     pub img: Option<Image>,
+    /// The video that is open, instead of a picture.
+    pub clip: Option<Clip>,
+    /// The next click takes a colour.
+    pub picking: bool,
+    /// The editor's window, for work done beside it to report to.
+    pub window: isize,
     pub doc: Doc,
     pub hist: History,
     pub sel: Option<u32>,
@@ -149,7 +170,12 @@ pub struct App {
 
 pub const TOP: f32 = 52.0;
 pub const LEFT: f32 = 56.0;
+pub fn is_video(p: &Path) -> bool {
+    p.extension().is_some_and(|e| ["mp4", "mov", "m4v"].iter().any(|v| e.eq_ignore_ascii_case(v)))
+}
 pub const FOOT: f32 = 32.0;
+/// Below a video: its controls and its film strip.
+pub const TIME: f32 = 124.0;
 /// Library column: its width, its heading, one picture, one picture with its label.
 pub const SIDE: f32 = 196.0;
 pub const HEAD: f32 = 44.0;
@@ -177,7 +203,7 @@ impl App {
         App {
             gfx, rt: None, base: None, patches: Patches::default(), size: (1.0, 1.0), s: 1.0,
             dark: saved_theme().unwrap_or_else(|| jab_core::win::windows_dark(false)), library: true,
-            path: None, img: None, doc: Doc::default(), hist: History::default(), sel: None,
+            path: None, img: None, clip: None, picking: false, window: 0, doc: Doc::default(), hist: History::default(), sel: None,
             tool: Tool::Draw(Kind::Arrow), styles, crop: (pt(0.0, 0.0), pt(0.0, 0.0)), drag: Drag::None,
             fit: true, whole: false, zoom: 1.0, pan: pt(0.0, 0.0), mouse: pt(-1.0, -1.0), space: false, editing: None,
             hots: vec![], toast: None,
@@ -207,16 +233,37 @@ impl App {
         v
     }
     pub fn open_entry(&mut self, n: usize) {
-        let Some((path, video)) = self.shown().get(n).map(|e| (e.path.clone(), e.video)) else { return };
-        if video {
-            self.later.push(Later::Launch(path));
-        } else {
+        if let Some(path) = self.shown().get(n).map(|e| e.path.clone()) {
             self.open(&path);
+        }
+    }
+
+    fn open_video(&mut self, path: &Path) {
+        if self.clip.as_ref().is_some_and(|c| c.path == path) {
+            return;
+        }
+        match Clip::open(path, path.starts_with(&self.root)) {
+            Ok(c) => {
+                self.close_picture();
+                self.tool = Tool::Select;
+                self.clip = Some(c);
+                self.path = Some(path.to_owned());
+                self.refresh();
+                self.later.push(Later::Attach);
+            }
+            Err(e) => self.fail(tr("Could not open this video", "เปิดวิดีโอนี้ไม่ได้"), &e),
         }
     }
 
     pub fn open(&mut self, path: &Path) {
         self.flush();
+        // A video being saved keeps its place until it is done.
+        if self.clip.as_ref().is_some_and(|c| c.job.is_some()) {
+            return self.say(tr("Still saving. Wait, or press Stop first", "ยังบันทึกวิดีโออยู่ รอให้เสร็จหรือกดหยุดก่อน"));
+        }
+        if is_video(path) {
+            return self.open_video(path);
+        }
         match Image::load_png(path) {
             Ok(img) => {
                 // A picture from elsewhere is copied in, so edits never land beside someone's file.
@@ -228,6 +275,7 @@ impl App {
                         Err(e) => return self.fail(tr("Could not copy into the library", "คัดลอกเข้าคลังภาพไม่ได้"), &e),
                     }
                 };
+                self.clip = None;
                 self.doc = store::load_doc(&path);
                 self.img = Some(img);
                 self.path = Some(path);
@@ -249,7 +297,8 @@ impl App {
 
     pub fn close_picture(&mut self) {
         self.dirty = false;
-        (self.path, self.img, self.base) = (None, None, None);
+        (self.path, self.img, self.base, self.clip) = (None, None, None, None);
+        self.picking = false;
         self.doc = Doc::default();
         self.sel = None;
         self.later.push(Later::Title);
@@ -288,6 +337,28 @@ impl App {
     pub fn canvas(&self) -> Rc {
         let s = self.s;
         Rc { x: LEFT * s, y: TOP * s, w: (self.size.0 - LEFT * s - self.side()).max(1.0), h: (self.size.1 - (TOP + FOOT) * s).max(1.0) }
+    }
+    /// Where a video plays: its place on screen, at most its real size.
+    pub fn screen(&self) -> Option<Rc> {
+        let i = &self.clip.as_ref()?.info;
+        let (c, m) = (self.canvas(), 20.0 * self.s);
+        let (w, h) = (c.w - m * 2.0, c.h - TIME * self.s - m * 1.5);
+        let z = (w / i.w as f32).min(h / i.h as f32).clamp(0.01, 1.0);
+        let (vw, vh) = ((i.w as f32 * z).round(), (i.h as f32 * z).round());
+        Some(Rc { x: (c.x + (c.w - vw) / 2.0).round(), y: (c.y + m + (h - vh) / 2.0).round(), w: vw, h: vh })
+    }
+    /// The film strip under a video.
+    pub fn film(&self) -> Rc {
+        let (c, s) = (self.canvas(), self.s);
+        Rc { x: c.x + 20.0 * s, y: c.y + c.h - 66.0 * s, w: (c.w - 40.0 * s).max(1.0), h: 48.0 * s }
+    }
+    fn time_at(&self, x: f32) -> i64 {
+        let (f, len) = (self.film(), self.clip.as_ref().map_or(0, |c| c.info.len));
+        ((x - f.x) as f64 / f.w as f64 * len as f64) as i64
+    }
+    pub fn x_of(&self, t: i64) -> f32 {
+        let (f, len) = (self.film(), self.clip.as_ref().map_or(1, |c| c.info.len.max(1)));
+        f.x + (t as f64 / len as f64) as f32 * f.w
     }
     /// The scrolling part of the library column.
     pub fn strip(&self) -> Rc {
@@ -434,9 +505,119 @@ impl App {
         }
     }
 
-    pub fn act(&mut self, a: Act) {
-        let mid = self.canvas().center();
+    /// Colour of the picture under a point of the window.
+    pub fn color_at(&self, p: Pt) -> Option<u32> {
+        let (i, q) = (self.img.as_ref()?, self.to_img(p));
+        if !self.canvas().has(p) || q.x < 0.0 || q.y < 0.0 || q.x >= i.w as f32 || q.y >= i.h as f32 {
+            return None;
+        }
+        let at = (q.y as usize * i.w as usize + q.x as usize) * 4;
+        Some((i.px[at + 2] as u32) << 16 | (i.px[at + 1] as u32) << 8 | i.px[at] as u32)
+    }
+    /// The colour goes to the pen in hand, and its code to the clipboard.
+    fn pick(&mut self, p: Pt) {
+        let Some(c) = self.color_at(p) else { return };
+        self.picking = false;
+        if self.active_kind().is_some_and(|k| k != Kind::Blur) {
+            self.restyle(|s| s.0 = c);
+        }
+        let hex = format!("#{c:06X}");
+        match jab_core::win::copy_text(&hex) {
+            Ok(()) => self.say(&format!("{hex} {}", tr("copied", "คัดลอกแล้ว"))),
+            Err(e) => self.fail(&format!("{hex} {}", tr("chosen, but not copied", "เลือกแล้ว แต่คัดลอกไม่ได้")), &e),
+        }
+    }
+
+    /// What a button means while a video is open. False when it means the same as ever.
+    fn act_video(&mut self, a: Act) -> bool {
+        let root = self.root.clone();
+        let window = self.window;
+        let Some(c) = &mut self.clip else { return false };
+        let mut whole = false;
         match a {
+            Act::Play => c.play(!c.playing),
+            Act::CutOut => whole = !c.cut_out(),
+            Act::KeepOnly => whole = !c.keep_only(),
+            Act::BringBack => c.bring_back(),
+            Act::Undo => c.undo(),
+            Act::Redo => c.redo(),
+            Act::Delete => whole = c.sel.is_some() && !c.cut_out(),
+            Act::StopJob => {
+                if let Some(j) = &c.job {
+                    j.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            Act::SaveFrame | Act::Copy | Act::SaveAs if c.job.is_some() => {}
+            Act::SaveFrame => {
+                c.play(false);
+                let (from, at) = (c.path.clone(), c.at);
+                c.job = Some(clip::job(window, Goal::Frame, move |_| {
+                    let img = jab_media::Frames::open(&from).and_then(|f| f.at(at)).map_err(|e| e.to_string())?.image();
+                    store::new_path(&root, "png").and_then(|p| img.save_png(&p)).map(|_| true).map_err(|e| e.to_string())
+                }));
+            }
+            Act::Copy if c.cuts.is_empty() => self.later.push(Later::CopyFile(c.path.clone())),
+            Act::Copy => {
+                let dir = std::env::temp_dir().join("jabjor");
+                let _ = std::fs::create_dir_all(&dir);
+                // Copies of earlier days have been pasted long ago.
+                for f in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    let age = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                    if is_video(&f.path()) && age.is_some_and(|a| a.as_secs() > 86_400) {
+                        let _ = std::fs::remove_file(f.path());
+                    }
+                }
+                let to = dir.join(c.path.file_name().unwrap_or_default());
+                self.write_video(Goal::Copy(to.clone()), to);
+            }
+            Act::SaveAs => self.later.push(Later::SaveAs),
+            Act::Folder | Act::NewCapture | Act::DayMenu | Act::Library | Act::Theme | Act::Language | Act::Open(_) => return false,
+            _ => {}
+        }
+        if whole {
+            self.say(tr("Something has to be left of the video", "ต้องเหลือวิดีโอไว้บ้าง ตัดออกทั้งหมดไม่ได้"));
+        }
+        true
+    }
+    pub fn write_video(&mut self, goal: Goal, to: PathBuf) {
+        let window = self.window;
+        let Some(c) = &mut self.clip else { return };
+        if clip::same_file(&c.path, &to) {
+            return self.say(tr("Choose another name, so the original stays as it is", "ตั้งชื่ออื่น ไฟล์ต้นฉบับจะได้อยู่ครบ"));
+        }
+        c.play(false);
+        let (from, cuts, len) = (c.path.clone(), c.cuts.clone(), c.info.len);
+        c.job = Some(clip::job(window, goal, move |tell| clip::write(&from, &to, &cuts, len, tell)));
+    }
+    /// News from the player, the film strip or a job.
+    pub fn clip_news(&mut self) {
+        let Some(c) = &mut self.clip else { return };
+        c.take_film();
+        let Some(r) = c.job.as_ref().and_then(|j| j.done.try_recv().ok()) else { return };
+        let Some(job) = c.job.take() else { return };
+        match (r, job.goal) {
+            (Ok(false), _) => self.say(tr("Stopped. Nothing was saved", "หยุดแล้ว ยังไม่ได้บันทึก")),
+            (Ok(true), Goal::Frame) => {
+                self.refresh();
+                self.say(tr("Frame saved in the library", "บันทึกเฟรมนี้ในคลังแล้ว"));
+            }
+            (Ok(true), Goal::Save) => self.say(tr("Saved", "บันทึกแล้ว")),
+            (Ok(true), Goal::Copy(p)) => self.later.push(Later::CopyFile(p)),
+            (Err(e), _) => self.fail(tr("Not saved. Check the free space, or try another folder", "บันทึกไม่ได้ เช็คพื้นที่ว่าง หรือลองโฟลเดอร์อื่น"), &e),
+        }
+    }
+
+    pub fn act(&mut self, a: Act) {
+        if self.act_video(a) {
+            return;
+        }
+        let mid = self.canvas().center();
+        if a != Act::Pick {
+            self.picking = false;
+        }
+        match a {
+            Act::Pick => self.picking = self.img.is_some() && self.tool != Tool::Crop && !self.picking,
+            Act::Play | Act::CutOut | Act::KeepOnly | Act::BringBack | Act::SaveFrame | Act::StopJob => {}
             Act::Tool(t) => self.set_tool(t),
             Act::Color(c) => self.restyle(|s| s.0 = c),
             Act::Width(w) => self.restyle(|s| s.1 = w),
@@ -560,8 +741,14 @@ impl App {
                 return self.act(self.hots[n].1);
             }
         }
+        if self.clip.is_some() {
+            return self.press_video(p);
+        }
         if !self.canvas().has(p) || self.img.is_none() {
             return;
+        }
+        if self.picking && !pan && !self.space {
+            return self.pick(p);
         }
         let q = self.to_img(p);
         let tol = 6.0 * self.s / self.scale();
@@ -608,6 +795,28 @@ impl App {
         }
     }
 
+    fn press_video(&mut self, p: Pt) {
+        let (f, t, s) = (self.film(), self.time_at(p.x), self.s);
+        let ends = self.clip.as_ref().and_then(|c| c.sel).map(|e| (self.x_of(e.0), self.x_of(e.1)));
+        let on_screen = self.screen().is_some_and(|r| r.has(p));
+        let Some(c) = &mut self.clip else { return };
+        if f.grow(8.0 * s).has(p) {
+            c.play(false);
+            let near = |x: f32| (x - p.x).abs() <= 7.0 * s;
+            c.hold = Some(match ends {
+                Some((a, _)) if near(a) => Hold::Start,
+                Some((_, b)) if near(b) => Hold::End,
+                _ => Hold::Press(t.clamp(0, c.info.len)),
+            });
+            if matches!(c.hold, Some(Hold::Press(_))) {
+                c.go(t);
+            }
+            self.drag = Drag::Time;
+        } else if on_screen {
+            c.play(!c.playing);
+        }
+    }
+
     fn start_pan(&mut self, p: Pt) {
         if !self.fit || self.long() {
             self.drag = Drag::Pan { from: p, pan: self.pan };
@@ -618,9 +827,21 @@ impl App {
     pub fn motion(&mut self, p: Pt, shift: bool) -> bool {
         let old = self.hot(self.mouse);
         self.mouse = p;
-        let q = self.to_img(p);
+        let (q, t) = (self.to_img(p), self.time_at(p.x));
         match &mut self.drag {
-            Drag::None => return old != self.hot(p),
+            Drag::None => return self.picking || old != self.hot(p),
+            Drag::Time => {
+                let x = |t| self.x_of(t);
+                // A shaky click is not a choice.
+                let still = matches!(self.clip.as_ref().and_then(|c| c.hold), Some(Hold::Press(from)) if (x(from) - p.x).abs() < 4.0 * self.s);
+                if let Some(c) = &mut self.clip {
+                    if still {
+                        c.sel = None;
+                    } else {
+                        c.drag(t);
+                    }
+                }
+            }
             Drag::Pan { from, pan } => {
                 self.pan = pt(pan.x + p.x - from.x, pan.y + p.y - from.y);
                 self.hold_page();
@@ -677,6 +898,9 @@ impl App {
     }
 
     pub fn release(&mut self) {
+        if let Some(c) = &mut self.clip {
+            c.hold = None;
+        }
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::Item { before, .. } => self.changed(before),
             Drag::New { id, start, before } => {
@@ -738,6 +962,13 @@ impl App {
     }
 
     pub fn escape(&mut self) {
+        if let Some(c) = &mut self.clip {
+            c.sel = None;
+            return;
+        }
+        if std::mem::take(&mut self.picking) {
+            return;
+        }
         if self.tool == Tool::Crop {
             self.act(Act::CropCancel);
         } else if self.sel.take().is_none() {
@@ -883,6 +1114,25 @@ mod tests {
         let (w, h) = a.gfx.measure(&i.text, i.font, true, i.rect().w - PAD * 2.0);
         assert!(i.rect().w >= w + PAD * 2.0 - 1.0 && i.rect().h >= h);
         assert!((i.tip.x - 100.0).abs() < 1.0 && (i.tip.y - 300.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_colour_taken_from_the_picture_goes_to_the_pen() {
+        let mut a = app();
+        let at = (120 * 600 + 200) * 4;
+        a.img.as_mut().unwrap().px[at..at + 3].copy_from_slice(&[0xE5, 0x88, 0x1E]);
+        a.set_tool(Tool::Draw(Kind::Rect));
+        a.act(Act::Pick);
+        let p = a.to_screen(pt(200.5, 120.5));
+        assert_eq!(a.color_at(p), Some(0x1E88E5));
+        assert_eq!(a.color_at(pt(1.0, 1.0)), None);
+        a.press(a.to_screen(pt(-5.0, 20.0)), false);
+        assert!(a.picking, "a click beside the picture takes nothing");
+        // Not pressed for real: that would replace what the user has on the clipboard.
+        a.restyle(|s| s.0 = 0x1E88E5);
+        assert_eq!(a.style(Kind::Rect).0, 0x1E88E5);
+        a.escape();
+        assert!(!a.picking && a.tool == Tool::Draw(Kind::Rect), "Esc only puts the dropper away");
     }
 
     #[test]

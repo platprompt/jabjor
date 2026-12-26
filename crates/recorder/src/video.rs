@@ -1,10 +1,10 @@
 //! Screen to MP4: Windows.Graphics.Capture for the picture, Media Foundation for encoding.
-use crate::audio::{to_pcm, Source, BLOCK, RATE};
+use crate::audio::{to_pcm, Track, BLOCK};
 use std::{
     path::Path,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
-        Arc,
+        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::Relaxed},
+        Arc, Mutex,
     },
     thread::sleep,
     time::Duration,
@@ -37,13 +37,16 @@ pub struct Job {
     pub rect: RECT,
     pub fps: u32,
     pub cursor: bool,
-    pub system_audio: bool,
-    pub microphone: bool,
+    pub tracks: Vec<Arc<Mutex<Track>>>,
+    /// Set to the start of the recording, for the sound sources to go by.
+    pub epoch: Arc<AtomicI64>,
 }
 
 #[derive(Default)]
 pub struct Control {
     pub stop: AtomicBool,
+    /// Throw the recording away once stopped.
+    pub discard: AtomicBool,
     pub paused: AtomicBool,
     /// Set once the first picture has arrived.
     pub started: AtomicBool,
@@ -61,17 +64,17 @@ pub fn now() -> i64 {
     }
 }
 
-const fn pair(a: u32, b: u32) -> u64 {
-    (a as u64) << 32 | b as u64
-}
-
 struct Writer {
     sink: IMFSinkWriter,
     video: u32,
-    audio: Option<u32>,
+    audio: u32,
 }
 
-unsafe fn writer(path: &Path, dev: &ID3D11Device, w: u32, h: u32, fps: u32, audio: bool) -> Result<Writer> {
+/// Pictures the encoder may be behind before new ones are left out.
+const BEHIND: u64 = 40;
+
+/// Sound is always there, silent if need be, so the microphone can be turned on halfway through.
+unsafe fn writer(path: &Path, dev: &ID3D11Device, w: u32, h: u32, fps: u32) -> Result<Writer> {
     let mut token = 0;
     let mut manager = None;
     MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
@@ -79,66 +82,24 @@ unsafe fn writer(path: &Path, dev: &ID3D11Device, w: u32, h: u32, fps: u32, audi
     manager.ResetDevice(dev, token)?;
 
     let mut attrs = None;
-    MFCreateAttributes(&mut attrs, 3)?;
+    MFCreateAttributes(&mut attrs, 4)?;
     let attrs = attrs.ok_or(Error::from(E_POINTER))?;
     attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
     attrs.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &manager)?;
+    // Left on, a write waits for the other stream to catch up. Picture and sound come from the same
+    // loop, so after a hiccup that wait would never end.
+    attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
+    // Written in self-contained pieces, so a crash or power cut loses seconds and not the recording.
+    attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_FMPEG4)?;
     let url = jab_core::win::wide(path);
     let sink = MFCreateSinkWriterFromURL(PCWSTR(url.as_ptr()), None, &attrs)?;
 
-    // About 7.5 Mbit/s at 1080p30: small text stays readable.
-    let bits = (w as u64 * h as u64 * fps as u64 * 12 / 100).clamp(1_500_000, 40_000_000) as u32;
-    let kind = |sub: &GUID| -> Result<IMFMediaType> {
-        let t = MFCreateMediaType()?;
-        t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-        t.SetGUID(&MF_MT_SUBTYPE, sub)?;
-        t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-        t.SetUINT64(&MF_MT_FRAME_SIZE, pair(w, h))?;
-        t.SetUINT64(&MF_MT_FRAME_RATE, pair(fps, 1))?;
-        t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1))?;
-        Ok(t)
-    };
-    let out = kind(&MFVideoFormat_H264)?;
-    out.SetUINT32(&MF_MT_AVG_BITRATE, bits)?;
-    out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
-    out.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
-    out.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
-    out.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
-    out.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
-    let video = sink.AddStream(&out)?;
-    sink.SetInputMediaType(video, &kind(&MFVideoFormat_NV12)?, None)?;
-
-    let audio = if audio {
-        let kind = |sub: &GUID, bytes_per_sec: u32| -> Result<IMFMediaType> {
-            let t = MFCreateMediaType()?;
-            t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
-            t.SetGUID(&MF_MT_SUBTYPE, sub)?;
-            t.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
-            t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, RATE as u32)?;
-            t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2)?;
-            t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, bytes_per_sec)?;
-            Ok(t)
-        };
-        let s = sink.AddStream(&kind(&MFAudioFormat_AAC, 24_000)?)?;
-        let pcm = kind(&MFAudioFormat_PCM, RATE as u32 * 4)?;
-        pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
-        sink.SetInputMediaType(s, &pcm, None)?;
-        Some(s)
-    } else {
-        None
-    };
+    let video = sink.AddStream(&jab_media::h264(w, h, (fps, 1))?)?;
+    sink.SetInputMediaType(video, &jab_media::picture(&MFVideoFormat_NV12, w, h, (fps, 1))?, None)?;
+    let audio = sink.AddStream(&jab_media::aac()?)?;
+    sink.SetInputMediaType(audio, &jab_media::pcm()?, None)?;
     sink.BeginWriting()?;
     Ok(Writer { sink, video, audio })
-}
-
-impl Writer {
-    unsafe fn put(&self, stream: u32, buf: &IMFMediaBuffer, at: i64, len: i64) -> Result<()> {
-        let s = MFCreateSample()?;
-        s.AddBuffer(buf)?;
-        s.SetSampleTime(at)?;
-        s.SetSampleDuration(len)?;
-        self.sink.WriteSample(stream, &s)
-    }
 }
 
 /// Converts screen colours to video colours on the graphics card. Done here rather than left to
@@ -244,7 +205,7 @@ pub fn prepare() -> Result<Ready> {
             }
         }
         let temp = std::env::temp_dir().join(format!("jabjor-{}.mp4", std::process::id()));
-        let _warm = writer(&temp, &dev, 640, 360, 30, true).ok();
+        let _warm = writer(&temp, &dev, 640, 360, 30).ok();
         Ok(Ready { dev, ctx, shared, _warm, temp })
     }
 }
@@ -263,7 +224,7 @@ pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()
         let _ = session.SetIsCursorCaptureEnabled(job.cursor);
         let _ = session.SetIsBorderRequired(false);
 
-        let out = writer(path, dev, w, h, job.fps, job.system_audio || job.microphone)?;
+        let out = writer(path, dev, w, h, job.fps)?;
         let latest = texture(dev, w, h, DXGI_FORMAT_B8G8R8A8_UNORM)?;
         let convert = Converter::new(dev, ctx, &latest, w, h, job.fps)?;
         session.StartCapture()?;
@@ -297,39 +258,24 @@ pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()
 
         // Time zero for picture and sound.
         let epoch = now();
+        job.epoch.store(epoch, Relaxed);
         ctl.started.store(true, Relaxed);
         jab_core::log::write(&format!("{w}x{h} started {} ms after the area was chosen", begun.elapsed().as_millis()));
-        let stop_audio = Arc::new(AtomicBool::new(false));
-        let mut sources = vec![];
-        for (on, loopback) in [(job.system_audio, true), (job.microphone, false)] {
-            if on {
-                sources.push(Source::start(loopback, epoch, stop_audio.clone()));
-            }
-        }
-
         const BLOCK_100NS: i64 = 100_000;
         let frame_len = 10_000_000 / job.fps as i64;
-        let (mut frames, mut blocks_seen, mut blocks_out) = (0i64, 0i64, 0i64);
+        let (mut frames, mut blocks_seen, mut blocks_out, mut missed) = (0i64, 0i64, 0i64, 0u32);
         // Paused spans in real time since the epoch.
         let mut pauses: Vec<(i64, i64)> = vec![];
         let was_paused = |p: &[(i64, i64)], t: i64| p.iter().any(|&(a, b)| t >= a && t < b);
 
         let mut sound = |until: i64, pauses: &[(i64, i64)]| -> Result<()> {
-            let Some(stream) = out.audio else { return Ok(()) };
             while (blocks_seen + 1) * BLOCK_100NS <= until {
                 let mut b = [[0.0; 2]; BLOCK];
-                for s in &sources {
-                    s.track.lock().unwrap().mix(&mut b);
+                for t in &job.tracks {
+                    t.lock().unwrap().mix(&mut b);
                 }
                 if !was_paused(pauses, blocks_seen * BLOCK_100NS) {
-                    let pcm = to_pcm(&b);
-                    let buf = MFCreateMemoryBuffer(pcm.len() as u32)?;
-                    let mut p = std::ptr::null_mut();
-                    buf.Lock(&mut p, None, None)?;
-                    std::ptr::copy_nonoverlapping(pcm.as_ptr(), p, pcm.len());
-                    buf.Unlock()?;
-                    buf.SetCurrentLength(pcm.len() as u32)?;
-                    out.put(stream, &buf, blocks_out * BLOCK_100NS, BLOCK_100NS)?;
+                    jab_media::put(&out.sink, out.audio, &jab_media::buffer(&to_pcm(&b))?, blocks_out * BLOCK_100NS, BLOCK_100NS)?;
                     blocks_out += 1;
                 }
                 blocks_seen += 1;
@@ -356,11 +302,17 @@ pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()
             refresh()?;
             // Constant frame rate: repeat the last picture whenever the screen was still or we ran late.
             while frames * frame_len <= active && !paused {
+                // The PC cannot keep up: the picture before stays a little longer, sound goes on.
+                if jab_media::waiting(&out.sink, out.video) > BEHIND {
+                    frames += 1;
+                    missed += 1;
+                    continue;
+                }
                 let f = texture(dev, w, h, DXGI_FORMAT_NV12)?;
                 convert.run(&f)?;
                 let buf = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &f, 0, false)?;
                 buf.SetCurrentLength(w * h * 3 / 2)?;
-                out.put(out.video, &buf, frames * frame_len, frame_len)?;
+                jab_media::put(&out.sink, out.video, &buf, frames * frame_len, frame_len)?;
                 frames += 1;
             }
             // Sound packets arrive late, so mix a little behind the picture.
@@ -373,14 +325,11 @@ pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()
         };
         let _ = session.Close();
         let _ = pool.Close();
-        if out.audio.is_some() {
-            sleep(Duration::from_millis(200));
-        }
+        sleep(Duration::from_millis(200));
         sound(end, &pauses)?;
-        stop_audio.store(true, Relaxed);
-        let done = out.sink.Finalize();
-        sources.into_iter().for_each(Source::join);
-        drop(out);
-        done
+        if missed > 0 {
+            jab_core::log::write(&format!("{missed} of {frames} pictures were left out, the PC was too busy"));
+        }
+        out.sink.Finalize()
     }
 }

@@ -41,7 +41,7 @@ def memory(pid):
     return {"working_set_mb": round(m.ws / 2**20, 1), "private_mb": round(m.private / 2**20, 1), "peak_mb": round(m.peak_ws / 2**20, 1)}
 def home(path, **settings):
     p = pathlib.Path(path); (p / "pics").mkdir(parents=True, exist_ok=True)
-    s = dict(folder=str(p / "pics"), open_editor=False, copy_to_clipboard=False); s.update(settings)
+    s = dict(folder=str(p / "pics"), open_editor=False, copy_to_clipboard=False, record_panel=False); s.update(settings)
     (p / "settings.json").write_text(json.dumps(s), encoding="utf-8")
     os.environ["JABJOR_HOME"] = str(p)
     return p
@@ -51,6 +51,29 @@ def wait_new(p, n, ext="png", wait=5.0):
     end = time.time() + wait
     while len(pictures(p, ext)) < n and time.time() < end: time.sleep(0.02)
     return pictures(p, ext)
+class Clipboard:
+    """Keeps what the user has on the clipboard. Only text can be put back, so `usable` is false with anything else on it."""
+    k.GlobalLock.restype = k.GlobalAlloc.restype = C.c_void_p; k.GlobalLock.argtypes = k.GlobalUnlock.argtypes = [C.c_void_p]; k.GlobalAlloc.argtypes = [W.UINT, C.c_size_t]
+    u.GetClipboardData.restype = C.c_void_p; u.SetClipboardData.argtypes = [W.UINT, C.c_void_p]
+    def __enter__(s): s.usable = u.CountClipboardFormats() == 0 or bool(u.IsClipboardFormatAvailable(13)); s.was = s.text(); return s
+    def __exit__(s, *_):
+        if s.usable: s.put(s.was)
+    def text(s):
+        for _ in range(50):
+            if u.OpenClipboard(None): break
+            time.sleep(0.02)
+        h = u.GetClipboardData(13); t = C.wstring_at(k.GlobalLock(h)) if h else None
+        if h: k.GlobalUnlock(h)
+        u.CloseClipboard(); return t
+    def file(s):
+        shell = C.WinDLL("shell32"); u.OpenClipboard(None); h = u.GetClipboardData(15); b = C.create_unicode_buffer(500)
+        if h: shell.DragQueryFileW(C.c_void_p(h), 0, b, 500)
+        u.CloseClipboard(); return b.value
+    def put(s, t):
+        u.OpenClipboard(None); u.EmptyClipboard()
+        if t is not None:
+            b = t.encode("utf-16-le") + b"\0\0"; h = k.GlobalAlloc(2, len(b)); C.memmove(k.GlobalLock(h), b, len(b)); k.GlobalUnlock(h); u.SetClipboardData(13, h)
+        u.CloseClipboard()
 def size(png):
     b = open(png, "rb").read(24); return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
 def shot(hwnd, out):

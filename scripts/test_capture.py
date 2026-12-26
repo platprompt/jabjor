@@ -27,6 +27,11 @@ try:
     check("Enter saves the monitor", len(f) == 4 and size(f[3]) in [(1920, 1080), (1080, 1920)])
     time.sleep(0.2); post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.15); click(o, 900 - vx, 500 - vy); f = wait_new(p, 5)
     check("click saves the window under the mouse", len(f) == 5, f and size(f[-1]))
+    with Clipboard() as clip:
+        if clip.usable:
+            time.sleep(0.2); post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.2); post(o, 0x200, 0, xy(500 - vx, 400 - vy)); time.sleep(0.05); post(o, 0x100, ord("C")); time.sleep(0.3); got = clip.text()
+            check("C copies the colour under the mouse", got and len(got) == 7 and got[0] == "#", got); check("and closes by itself", gone("jabjor.Overlay", 2) and len(pictures(p)) == 5)
+        else: print("SKIP colour key: something other than text is on the clipboard")
     for n in range(12):
         post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.05); post(o, 0x100, 0x1B); gone("jabjor.Overlay")
     key(0x2C, (0x11,)); check("still works after 12 more rounds", len(wait_new(p, 6)) == 6)

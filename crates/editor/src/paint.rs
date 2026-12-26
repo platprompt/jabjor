@@ -1,6 +1,6 @@
 //! Paints the whole window and records where each clickable thing is.
 //! The app itself has no colour: what is chosen is inverted, and only the picture and the inks are coloured.
-use crate::{app::*, render::*};
+use crate::{app::*, clip::{self, Goal}, render::*};
 use jab_core::{lang::{self, tr}, doc::*, image::Image, win};
 use windows::{
     core::Result,
@@ -46,6 +46,9 @@ enum Glyph {
     Side,
     Shade,
     Fit,
+    Dropper,
+    Play,
+    Pause,
 }
 
 struct Ui<'a> {
@@ -174,6 +177,21 @@ impl Ui<'_> {
                     path(&[(x + dx, y), (x, y), (x, y + dy)]);
                 }
             }
+            Glyph::Dropper => {
+                path(&[(0.56, 0.3), (0.16, 0.7), (0.08, 0.92), (0.3, 0.84), (0.7, 0.44)]);
+                path(&[(0.46, 0.2), (0.8, 0.54)]);
+                path(&[(0.6, 0.32), (0.78, 0.12), (0.88, 0.12), (0.88, 0.22), (0.68, 0.42)]);
+            }
+            Glyph::Play => {
+                if let Ok(g) = self.gfx.polygon(&[p(0.22, 0.08), p(0.92, 0.5), p(0.22, 0.92)]) {
+                    unsafe { self.rt.FillGeometry(&g, &b, None) }
+                }
+            }
+            Glyph::Pause => {
+                for x in [0.18, 0.58] {
+                    self.fill(sub(x, 0.1, x + 0.24, 0.9), c, 1.5);
+                }
+            }
             Glyph::Tool(t) => match t {
                 Tool::Select => path(&[(0.18, 0.08), (0.86, 0.5), (0.53, 0.58), (0.36, 0.9), (0.18, 0.08)]),
                 Tool::Crop => {
@@ -240,7 +258,11 @@ impl Ui<'_> {
             },
             Act::Undo => (tr("Undo", "ย้อนกลับ"), "Ctrl Z".into()),
             Act::Redo => (tr("Redo", "ทำซ้ำ"), "Ctrl Y".into()),
-            Act::Copy => (tr("Copy picture", "คัดลอกภาพ"), "Ctrl C".into()),
+            Act::Copy => (tr("Copy", "คัดลอก"), "Ctrl C".into()),
+            Act::Pick => (tr("Take a colour from the picture", "ดูดสีจากภาพ"), "I".into()),
+            Act::Play => (tr("Play or pause", "เล่นหรือพัก"), "Space".into()),
+            Act::CutOut => (tr("Remove the chosen part", "ตัดช่วงที่เลือกทิ้ง"), "Del".into()),
+            Act::SaveFrame => (tr("Save this frame as a picture", "บันทึกเฟรมนี้เป็นภาพ"), "F".into()),
             Act::SaveAs => (tr("Save as a file", "บันทึกเป็นไฟล์"), "Ctrl S".into()),
             Act::Delete => (tr("Delete this", "ลบชิ้นนี้"), "Del".into()),
             Act::Fit => (tr("Fit", "พอดีจอ"), "Ctrl 0".into()),
@@ -276,6 +298,9 @@ impl App {
             self.base = None;
             self.patches = Patches::default();
             self.thumbs.values_mut().for_each(|t| t.bmp = None);
+            if let Some(c) = &mut self.clip {
+                c.shown.fill(None);
+            }
         }
         let rt: ID2D1RenderTarget = windows::core::Interface::cast(self.rt.as_ref().expect("made above"))?;
         unsafe {
@@ -304,6 +329,9 @@ impl App {
         let (w, h) = size;
         let c = self.canvas();
         let open = self.img.is_some();
+        let video = self.clip.as_ref();
+        let ready = open || video.is_some_and(|c| c.job.is_none());
+        let (undo, redo) = video.map_or((self.hist.can_undo(), self.hist.can_redo()), |c| (c.can_undo(), c.can_redo()));
 
         // Frame: one flat shade around the canvas, separated by hairlines.
         ui.fill(r(0.0, 0.0, w, c.y), t.bar, 0.0);
@@ -319,19 +347,19 @@ impl App {
         ui.text(r(56.0 * s, 0.0, 80.0 * s, TOP * s - 2.0), "jabjor", 17.0, true, t.text, Align::Left);
         let x = 56.0 * s + ui.width("jabjor", 17.0, true) + 14.0 * s;
         let x = ui.button(x, y, tr("New capture", "แคปใหม่"), Act::NewCapture, true, false);
-        if open && (self.tool == Tool::Crop || self.active_kind().is_some()) {
+        if open {
             let x = ui.vline(x, y + 4.0 * s, 24.0 * s) + 4.0 * s;
             self.draw_props(&mut ui, x, y);
         }
         let copy = ui.width(tr("Copy", "คัดลอก"), 13.0, true) + 24.0 * s;
         let save = ui.width(tr("Save", "บันทึก"), 13.0, false) + 24.0 * s;
         let mut x = w - copy - 12.0 * s;
-        ui.button(x, y, tr("Copy", "คัดลอก"), Act::Copy, open, true);
+        ui.button(x, y, tr("Copy", "คัดลอก"), Act::Copy, ready, true);
         x -= save + 4.0 * s;
-        ui.button(x, y, tr("Save", "บันทึก"), Act::SaveAs, open, false);
+        ui.button(x, y, tr("Save", "บันทึก"), Act::SaveAs, ready, false);
         x = ui.vline(x - 17.0 * s, y + 4.0 * s, 24.0 * s) - 13.0 * s;
-        ui.tap(r(x - 38.0 * s, y, 34.0 * s, 32.0 * s), Glyph::Redo, Act::Redo, self.hist.can_redo(), false);
-        ui.tap(r(x - 74.0 * s, y, 34.0 * s, 32.0 * s), Glyph::Undo, Act::Undo, self.hist.can_undo(), false);
+        ui.tap(r(x - 38.0 * s, y, 34.0 * s, 32.0 * s), Glyph::Redo, Act::Redo, redo, false);
+        ui.tap(r(x - 74.0 * s, y, 34.0 * s, 32.0 * s), Glyph::Undo, Act::Undo, undo, false);
 
         // Tools
         let gaps = GROUPS.len() as f32 * 11.0 * s;
@@ -348,6 +376,23 @@ impl App {
 
         self.draw_foot(&mut ui, c, open);
         self.draw_library(&mut ui)?;
+        if self.clip.is_some() {
+            self.draw_time(&mut ui);
+        }
+        if self.clip.is_some() {
+            self.draw_toast(rt, t)?;
+        }
+        if self.picking {
+            // The colour under the mouse, large enough to judge.
+            if let Some(k) = self.color_at(self.mouse) {
+                let (x, y) = (self.mouse.x + 18.0 * s, self.mouse.y + 18.0 * s);
+                let a = r(x.min(w - 128.0 * s).round(), y.min(h - 46.0 * s).round(), 120.0 * s, 36.0 * s);
+                ui.frame(a.grow(1.0), t.bar, 2.0, 9.0);
+                ui.fill(a, t.text, 8.0);
+                ui.fill(r(a.x + 6.0 * s, a.y + 6.0 * s, 24.0 * s, 24.0 * s), k, 5.0);
+                ui.text(r(a.x + 38.0 * s, a.y, 80.0 * s, a.h), &format!("#{k:06X}"), 13.0, true, t.bar, Align::Left);
+            }
+        }
         ui.tip(size);
         self.hots = std::mem::take(&mut ui.hots);
         Ok(())
@@ -366,6 +411,20 @@ impl App {
         let ink = ui.state(a, true, false);
         ui.text(a, tr("EN", "TH"), 12.0, true, ink, Align::Center);
         ui.hots.push((a, Act::Language));
+        if let Some(c) = &self.clip {
+            let i = &c.info;
+            let size = format!("{} × {}", i.w, i.h);
+            let a = r(LEFT * s, fy, ui.width(&size, 12.5, true) + 24.0 * s, fh);
+            ui.text(a, &size, 12.5, true, t.text, Align::Center);
+            let tip = match (&c.sel, c.here_is_cut()) {
+                (Some(_), _) => tr("Drag the ends to adjust, Delete cuts it out", "ลากปลายสองข้างเพื่อปรับ กด Delete เพื่อตัดทิ้ง"),
+                (_, true) => tr("This part is cut out. The original file keeps it", "ช่วงนี้ถูกตัดออก แต่ยังอยู่ในไฟล์ต้นฉบับ"),
+                _ => tr("Drag on the film strip to choose a part", "ลากบนแถบด้านล่างเพื่อเลือกช่วงที่จะตัด"),
+            };
+            let tx = a.x + a.w + 8.0 * s;
+            ui.text(r(tx, fy, (x - tx - 8.0 * s).max(1.0), fh), tip, 12.5, false, t.muted, Align::Left);
+            return;
+        }
         let Some(i) = &self.img else { return };
         x -= side;
         ui.tap(r(x, fy + 2.0 * s, side, fh - 4.0 * s), Glyph::Fit, Act::Fit, true, false);
@@ -421,12 +480,16 @@ impl App {
             ui.button(x, y, tr("Cancel", "ยกเลิก"), Act::CropCancel, true, false);
             return;
         }
+        ui.tap(r(x, y, 34.0 * s, 32.0 * s), Glyph::Dropper, Act::Pick, true, self.picking);
+        x += 38.0 * s;
         let Some(k) = self.active_kind() else { return };
         let (cur, width, font) = self.active_style();
         let mid = y + 16.0 * s;
         if k != Kind::Blur {
             let set: &[u32] = if k == Kind::Highlight { &MARKERS } else { &COLORS };
-            for &c in set {
+            // A colour that came from the picture gets a place of its own.
+            let own = (!set.contains(&cur)).then_some(cur);
+            for &c in own.iter().chain(set) {
                 let a = r(x, y + 2.0 * s, 28.0 * s, 28.0 * s);
                 let chip = if c == cur { 7.0 } else if ui.over(a) { 5.0 } else { 6.0 };
                 if c == cur {
@@ -498,10 +561,20 @@ impl App {
                 rt.DrawTextLayout(v(c.x, y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
                 Ok(())
             };
+            if let Some(k) = self.screen() {
+                // Shown until playback starts, and around the picture.
+                rt.PushAxisAlignedClip(&rf(c), D2D1_ANTIALIAS_MODE_ALIASED);
+                b.SetColor(&color(t.line));
+                rt.FillRectangle(&rf(k.grow(1.0)), &b);
+                b.SetColor(&color(0));
+                rt.FillRectangle(&rf(k), &b);
+                rt.PopAxisAlignedClip();
+                return Ok(());
+            }
             let Some(img) = &self.img else {
                 let y = c.y + c.h * 0.4;
                 words(tr("Press PrintScreen to capture", "กด PrintScreen เพื่อแคปภาพ"), 22.0, true, y, t.text)?;
-                words(tr("Or pick one from the library on the right, or drop a PNG here", "หรือเลือกภาพเดิมจากคลังทางขวา ลากไฟล์ PNG มาวางก็ได้"), 14.0, false, y + 42.0 * s, t.muted)?;
+                words(tr("Or pick one from the library on the right, or drop a PNG or MP4 here", "หรือเลือกจากคลังทางขวา ลากไฟล์ PNG หรือ MP4 มาวางก็ได้"), 14.0, false, y + 42.0 * s, t.muted)?;
                 return Ok(());
             };
             if self.base.is_none() {
@@ -571,12 +644,24 @@ impl App {
                     knob(self.to_screen(p));
                 }
             }
+            self.draw_toast(rt, t)?;
+            rt.PopAxisAlignedClip();
+            done
+        }
+    }
+
+    /// A short message over the canvas, or over the controls of a video, which would hide it.
+    fn draw_toast(&self, rt: &ID2D1RenderTarget, t: &'static Theme) -> Result<()> {
+        let (s, c) = (self.s, self.canvas());
+        unsafe {
+            let b = rt.CreateSolidColorBrush(&color(0), None)?;
             if let Some((msg, _)) = &self.toast {
                 let l = self.gfx.layout(msg, 13.5 * s, true, c.w)?;
                 let mut m = DWRITE_TEXT_METRICS::default();
                 l.GetMetrics(&mut m)?;
                 let (w, h) = (m.width + 32.0 * s, 38.0 * s);
-                let a = r((c.x + (c.w - w) / 2.0).round(), (c.y + c.h - h - 18.0 * s).round(), w, h);
+                let up = if self.clip.is_some() { 74.0 } else { 18.0 };
+                let a = r((c.x + (c.w - w) / 2.0).round(), (c.y + c.h - h - up * s).round(), w, h);
                 let k = 8.0 * s;
                 b.SetColor(&color(t.text));
                 rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(a), radiusX: k, radiusY: k }, &b);
@@ -584,8 +669,110 @@ impl App {
                 rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(a), radiusX: k, radiusY: k }, &b, 1.0, None);
                 rt.DrawTextLayout(v(a.x + 16.0 * s, a.y + (h - m.height) / 2.0), &l, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
-            rt.PopAxisAlignedClip();
-            done
+        }
+        Ok(())
+    }
+
+    /// Controls and film strip of a video.
+    fn draw_time(&mut self, ui: &mut Ui) {
+        let (s, t, c, f) = (self.s, ui.t, self.canvas(), self.film());
+        let Some(k) = &self.clip else { return };
+        ui.fill(r(c.x, c.y + c.h - TIME * s, c.w, TIME * s), t.bar, 0.0);
+        ui.fill(r(c.x, c.y + c.h - TIME * s, c.w, 1.0), t.line, 0.0);
+        let y = c.y + c.h - TIME * s + 11.0 * s;
+        ui.tap(r(f.x, y, 36.0 * s, 32.0 * s), if k.playing { Glyph::Pause } else { Glyph::Play }, Act::Play, true, false);
+        let now = clip::clock(k.at);
+        let nw = ui.width("0:00.0", 14.0, true).max(ui.width(&now, 14.0, true));
+        ui.text(r(f.x + 46.0 * s, y, nw + 4.0, 32.0 * s), &now, 14.0, true, t.text, Align::Left);
+        let all = match k.cuts.is_empty() {
+            true => format!("/ {}", clip::clock(k.info.len)),
+            false => format!("/ {}   {} {}", clip::clock(k.info.len), clip::clock(k.left()), tr("after cuts", "หลังตัด")),
+        };
+        let aw = ui.width(&all, 13.0, false);
+        ui.text(r(f.x + 54.0 * s + nw, y, aw + 4.0, 32.0 * s), &all, 13.0, false, t.muted, Align::Left);
+
+        // Right side: what can be done now.
+        let mut rows: Vec<(String, Act, bool)> = vec![];
+        if let Some(j) = &k.job {
+            rows.push((tr("Stop", "หยุด").into(), Act::StopJob, false));
+            let what = match j.goal {
+                Goal::Frame => tr("Saving the frame", "กำลังบันทึกเฟรม").to_string(),
+                Goal::Save => format!("{} {}%", tr("Saving", "กำลังบันทึก"), j.percent()),
+                Goal::Copy(_) => format!("{} {}%", tr("Preparing the copy", "กำลังเตรียมไฟล์"), j.percent()),
+            };
+            let x = f.x + f.w - ui.width(tr("Stop", "หยุด"), 13.0, false) - 36.0 * s;
+            let ww = ui.width(&what, 13.0, true) + 4.0;
+            ui.text(r(x - ww, y, ww, 32.0 * s), &what, 13.0, true, t.text, Align::Left);
+        } else {
+            rows.push((tr("Save frame", "บันทึกเฟรม").into(), Act::SaveFrame, false));
+            if let Some(e) = k.sel {
+                rows.push((tr("Keep only this", "เก็บเฉพาะช่วงนี้").into(), Act::KeepOnly, false));
+                rows.push((format!("{} {}", tr("Cut out", "ตัดทิ้ง"), clip::clock(e.1 - e.0)), Act::CutOut, true));
+            } else if k.here_is_cut() {
+                rows.push((tr("Bring back", "เอาช่วงนี้คืน").into(), Act::BringBack, true));
+            }
+        }
+        let wide: f32 = rows.iter().map(|x| ui.width(&x.0, 13.0, x.2) + 28.0 * s).sum();
+        let mut x = f.x + f.w - wide + 4.0 * s;
+        for (label, act, strong) in rows {
+            x = ui.button(x, y, &label, act, true, strong);
+        }
+
+        // Film strip. The outline keeps its length readable when the pictures are black.
+        ui.fill(f.grow(1.0), t.off, 0.0);
+        ui.fill(f, t.canvas, 0.0);
+        let n = k.film.len().max(1);
+        let cell = f.w / n as f32;
+        unsafe { ui.rt.PushAxisAlignedClip(&rf(f), D2D1_ANTIALIAS_MODE_ALIASED) };
+        let mut made = vec![];
+        for (n, i) in k.film.iter().enumerate() {
+            let Some(i) = i else { continue };
+            let Some(b) = k.shown[n].clone().or_else(|| bitmap(ui.rt, i).ok()) else { continue };
+            // Fill the cell, cutting the sides or the top and bottom.
+            let z = (cell / i.w as f32).max(f.h / i.h as f32);
+            let (w, h) = (cell / z, f.h / z);
+            let from = r((i.w as f32 - w) / 2.0, (i.h as f32 - h) / 2.0, w, h);
+            let to = r(f.x + n as f32 * cell, f.y, cell, f.h);
+            unsafe { ui.rt.DrawBitmap(&b, Some(&rf(to)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&rf(from))) };
+            made.push((n, b));
+        }
+        for &(a, b) in &k.cuts {
+            // Struck out: covered, with slanted lines.
+            let q = r(self.x_of(a), f.y, (self.x_of(b) - self.x_of(a)).max(1.0), f.h);
+            unsafe {
+                ui.rt.PushAxisAlignedClip(&rf(q), D2D1_ANTIALIAS_MODE_ALIASED);
+                let ink = ui.ink(t.bar).clone();
+                ink.SetOpacity(0.86);
+                ui.rt.FillRectangle(&rf(q), &ink);
+                ink.SetOpacity(1.0);
+                let ink = ui.ink(t.off).clone();
+                let mut x = q.x - q.h;
+                while x < q.x + q.w {
+                    ui.gfx.line(ui.rt, v(x, q.y + q.h), v(x + q.h, q.y), &ink, 1.2 * s);
+                    x += 9.0 * s;
+                }
+                ui.rt.PopAxisAlignedClip();
+            }
+        }
+        unsafe { ui.rt.PopAxisAlignedClip() };
+        let line = |x: f32, half: f32, over: f32| {
+            ui.fill(r((x - half).round() - 1.0, f.y - over - 1.0, half * 2.0 + 2.0, f.h + over * 2.0 + 2.0), t.bar, half + 1.0);
+            ui.fill(r((x - half).round(), f.y - over, half * 2.0, f.h + over * 2.0), t.text, half);
+        };
+        if let Some((a, b)) = k.sel {
+            let (a, b) = (self.x_of(a), self.x_of(b));
+            let q = r(a, f.y, b - a, f.h);
+            ui.frame(q, t.bar, 5.0 * s, 0.0);
+            ui.frame(q, t.text, 2.5 * s, 0.0);
+            for x in [a, b] {
+                line(x, 3.0 * s, 3.0 * s);
+            }
+        }
+        line(self.x_of(k.at), 1.0 * s, 7.0 * s);
+        if let Some(k) = &mut self.clip {
+            for (n, b) in made {
+                k.shown[n] = Some(b);
+            }
         }
     }
 
@@ -598,7 +785,7 @@ impl App {
         let row = ROW * s;
         let first = (self.scroll / row) as usize;
         let count = (a.h / row) as usize + 2;
-        for e in list.iter().skip(first).take(count).filter(|e| !e.video) {
+        for e in list.iter().skip(first).take(count) {
             if !self.thumbs.contains_key(&e.path) && self.asked.insert(e.path.clone()) {
                 let _ = self.ask.send(e.path.clone());
             }
@@ -614,13 +801,7 @@ impl App {
             let y = a.y + 4.0 * s + n as f32 * row - self.scroll;
             let b = r((a.x + 16.0 * s).round(), y.round(), THUMB_W * s, THUMB_H * s);
             ui.fill(b, t.canvas, 6.0);
-            if e.video {
-                let (c, k) = (b.center(), 11.0 * s);
-                let play: [Vector2; 3] = [v(c.x - k * 0.7, c.y - k), v(c.x + k, c.y), v(c.x - k * 0.7, c.y + k)];
-                if let Ok(g) = self.gfx.polygon(&play) {
-                    unsafe { rt.FillGeometry(&g, ui.ink(t.text), None) }
-                }
-            } else if let Some(th) = self.thumbs.get_mut(&e.path) {
+            if let Some(th) = self.thumbs.get_mut(&e.path) {
                 if th.bmp.is_none() {
                     th.bmp = th.img.as_ref().and_then(|i| bitmap(rt, i).ok());
                 }
@@ -632,6 +813,15 @@ impl App {
                         unsafe { rt.DrawBitmap(bmp, Some(&rf(to)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) }
                     }
                     _ => ui.text(b, tr("Cannot open", "เปิดไม่ได้"), 12.0, false, t.muted, Align::Center),
+                }
+            }
+            if e.video && self.thumbs.get(&e.path).is_none_or(|t| t.img.is_some()) {
+                // A badge, readable on any picture.
+                let (c, k) = (b.center(), 7.0 * s);
+                ui.fill(r(c.x - 16.0 * s, c.y - 16.0 * s, 32.0 * s, 32.0 * s), t.text, 99.0);
+                let play: [Vector2; 3] = [v(c.x - k * 0.7, c.y - k), v(c.x + k, c.y), v(c.x - k * 0.7, c.y + k)];
+                if let Ok(g) = self.gfx.polygon(&play) {
+                    unsafe { rt.FillGeometry(&g, ui.ink(t.bar), None) }
                 }
             }
             let current = self.path.as_deref() == Some(&*e.path);

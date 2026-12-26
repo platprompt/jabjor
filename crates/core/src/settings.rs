@@ -15,6 +15,19 @@ pub struct Settings {
     pub record_microphone: bool,
     pub record_cursor: bool,
     pub record_fps: u32,
+    /// Ask what to record before each recording.
+    pub record_panel: bool,
+    /// Device ids; empty means the one Windows uses. For the camera, the first one.
+    pub microphone: String,
+    pub speaker: String,
+    pub camera: String,
+    /// Loudness in percent.
+    pub microphone_volume: u32,
+    pub speaker_volume: u32,
+    pub record_camera: bool,
+    pub camera_width: u32,
+    pub record_clicks: bool,
+    pub record_countdown: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -29,6 +42,16 @@ impl Default for Settings {
             record_microphone: false,
             record_cursor: true,
             record_fps: 30,
+            record_panel: true,
+            microphone: String::new(),
+            speaker: String::new(),
+            camera: String::new(),
+            microphone_volume: 100,
+            speaker_volume: 100,
+            record_camera: false,
+            camera_width: 280,
+            record_clicks: false,
+            record_countdown: 3,
         }
     }
 }

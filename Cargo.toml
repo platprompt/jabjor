@@ -1,13 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/capture", "crates/editor", "crates/recorder", "crates/setup"]
+members = ["crates/core", "crates/capture", "crates/editor", "crates/media", "crates/recorder", "crates/setup"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [workspace.dependencies]
 jab-core = { path = "crates/core" }
+jab-media = { path = "crates/media" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.17"
