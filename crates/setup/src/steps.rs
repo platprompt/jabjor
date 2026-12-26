@@ -93,6 +93,15 @@ fn window(class: &str) -> Option<HWND> {
     let c = win::wide(class);
     unsafe { FindWindowW(PCWSTR(c.as_ptr()), None).ok() }
 }
+/// A message left open keeps its program running, and its file in use.
+fn close_messages() {
+    let title = win::wide(APP_NAME);
+    unsafe {
+        if let Ok(h) = FindWindowW(w!("#32770"), PCWSTR(title.as_ptr())) {
+            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
 /// Ask the running programs to finish and close. A recording is saved first, and the editor writes its edits.
 /// Says whether the tray program was running.
 fn close_running() -> std::result::Result<bool, Fault> {
@@ -126,7 +135,10 @@ fn patiently(mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     let end = Instant::now() + Duration::from_secs(6);
     loop {
         match f() {
-            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) && Instant::now() < end => sleep(Duration::from_millis(100)),
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) && Instant::now() < end => {
+                close_messages();
+                sleep(Duration::from_millis(100))
+            }
             r => return r,
         }
     }

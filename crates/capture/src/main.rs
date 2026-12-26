@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
-//! The small program that stays running: tray icon, Print Screen, and capture.
+//! The small program that stays running: tray icon, shortcuts, and capture.
 mod hook;
+mod keys;
 mod overlay;
 mod scroll;
 mod stitch;
@@ -8,14 +9,14 @@ mod stitch;
 use overlay::Mode;
 use scroll::End;
 use jab_core::{image::Image, lang::{self, tr}, log, settings::Settings, store, win, APP_NAME, CLASS_CAPTURE, CLASS_RECORDER, COPYDATA_RECORD, MSG_REC_STOP, MSG_TRIGGER};
-use std::{cell::RefCell, path::Path, process::{Child, Command}, sync::atomic::Ordering::Relaxed};
+use std::{cell::RefCell, path::Path, process::{Child, Command}, };
 use windows::{
     core::*,
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
         System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW, Registry::*, Threading::*},
-        UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+        UI::{Shell::*, WindowsAndMessaging::*},
     },
 };
 
@@ -31,11 +32,12 @@ pub enum Trigger {
     Folder,
     Quit,
     LongPage,
+    Keys,
 }
 impl Trigger {
     fn from(n: usize) -> Option<Trigger> {
         use Trigger::*;
-        [Region, Monitor, ActiveWindow, Delayed, Record, Library, Folder, Quit, LongPage].into_iter().find(|t| *t as usize == n)
+        [Region, Monitor, ActiveWindow, Delayed, Record, Library, Folder, Quit, LongPage, Keys].into_iter().find(|t| *t as usize == n)
     }
 }
 
@@ -274,7 +276,7 @@ fn capture(h: HWND, t: Trigger) -> Result<()> {
                 Mode::Video => {
                     if !record_area(there) {
                         log::write("the recorder did not answer");
-                        balloon(h, tr("The recorder did not start", "เปิดตัวอัดวิดีโอไม่ได้"), tr("Try Shift+PrintScreen again", "ลองกด Shift+PrintScreen อีกครั้ง"));
+                        balloon(h, tr("The recorder did not start", "เปิดตัวอัดวิดีโอไม่ได้"), tr("Try again", "ลองอีกครั้ง"));
                     }
                 }
                 Mode::Picture => {
@@ -317,6 +319,12 @@ fn run(h: HWND, t: Trigger) {
             let _ = DestroyWindow(h);
             return;
         },
+        Trigger::Keys => {
+            if let Err(e) = keys::open(h) {
+                log::write(&format!("shortcut window: {e}"));
+            }
+            return;
+        }
         _ => {}
     }
     if app(|a| std::mem::replace(&mut a.busy, true)) {
@@ -393,7 +401,7 @@ fn toggle_autostart() {
 /// English and Thai name, and the setting it turns on or off.
 type Flag = ([&'static str; 2], fn(&mut Settings) -> &mut bool);
 const FLAGS: [Flag; 8] = [
-    (["Use the PrintScreen key", "ใช้ปุ่ม PrintScreen"], |s| &mut s.own_print_screen),
+    (["Use keyboard shortcuts", "ใช้ปุ่มลัด"], |s| &mut s.own_print_screen),
     (["Open the editor after a capture", "เปิด Editor หลังแคป"], |s| &mut s.open_editor),
     (["Copy every capture", "คัดลอกภาพทันทีหลังแคป"], |s| &mut s.copy_to_clipboard),
     (["Mouse pointer in pictures", "ติดเคอร์เซอร์ในภาพ"], |s| &mut s.include_cursor),
@@ -419,11 +427,13 @@ fn show_menu(h: HWND) {
             a.settings = Settings::load();
             a.settings.clone()
         });
-        add(menu, Trigger::Region as usize, tr("Capture area or window\tPrtSc", "แคปพื้นที่หรือหน้าต่าง\tPrtSc"), false);
-        add(menu, Trigger::Monitor as usize, tr("Capture full screen\tCtrl+PrtSc", "แคปเต็มจอ\tCtrl+PrtSc"), false);
-        add(menu, Trigger::LongPage as usize, tr("Capture long page\tCtrl+Shift+PrtSc", "แคปหน้ายาว\tCtrl+Shift+PrtSc"), false);
-        add(menu, Trigger::Delayed as usize, &format!("{} {} {}", tr("Capture after", "แคปหลังนับถอยหลัง"), s.delay_seconds, tr("seconds", "วินาที")), false);
-        add(menu, Trigger::Record as usize, tr("Record video / stop\tShift+PrtSc", "อัดวิดีโอ / หยุดอัด\tShift+PrtSc"), false);
+        for (n, t) in keys::ACTIONS.into_iter().enumerate() {
+            let after = if t == Trigger::Delayed { format!(" ({} {})", s.delay_seconds, tr("seconds", "วินาที")) } else { String::new() };
+            // The window in use is the menu itself by now, so that one is only a shortcut.
+            if t != Trigger::ActiveWindow {
+                add(menu, t as usize, &(keys::action_name(n).to_string() + &after + &keys::label(&s, t)), false);
+            }
+        }
         line(menu);
         add(menu, Trigger::Library as usize, tr("Open library", "เปิดคลังภาพ"), false);
         add(menu, Trigger::Folder as usize, tr("Open picture folder", "เปิดโฟลเดอร์ภาพ"), false);
@@ -439,6 +449,7 @@ fn show_menu(h: HWND) {
         }
         let t = win::wide(tr("Language", "ภาษา"));
         let _ = AppendMenuW(menu, MF_POPUP, talk.0 as usize, PCWSTR(t.as_ptr()));
+        add(menu, Trigger::Keys as usize, tr("Keyboard shortcuts", "ตั้งปุ่มลัด"), false);
         let t = win::wide(tr("Settings", "ตั้งค่า"));
         let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, PCWSTR(t.as_ptr()));
         line(menu);
@@ -459,7 +470,7 @@ fn show_menu(h: HWND) {
                 let f = get(&mut a.settings);
                 *f = !*f;
                 a.settings.save();
-                hook::OWN_KEY.store(a.settings.own_print_screen, Relaxed);
+                keys::apply(h, &a.settings);
             });
         } else if let Some(t) = Trigger::from(id) {
             // Let the menu fade out so it is not in the picture.
@@ -476,7 +487,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 run(h, t);
             }
         }
-        WM_HOTKEY => run(h, Trigger::Region),
+        WM_HOTKEY => run(h, keys::action_of(w.0)),
         MSG_TRAY => match l.0 as u32 {
             WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(h),
             WM_LBUTTONUP => {
@@ -538,7 +549,6 @@ fn main() -> Result<()> {
             return Ok(());
         }
         let settings = Settings::load();
-        hook::OWN_KEY.store(settings.own_print_screen, Relaxed);
         APP.with(|a| {
             *a.borrow_mut() = Some(App {
                 settings,
@@ -560,15 +570,12 @@ fn main() -> Result<()> {
         lang::reload();
         tray(h, NIM_ADD);
         if !std::env::args().any(|a| a == "--background") {
-            balloon(h, tr("jabjor is running", "jabjor เปิดอยู่แล้ว"), tr("Press PrintScreen to capture", "กด PrintScreen เพื่อแคป"));
+            balloon(h, tr("jabjor is running", "jabjor เปิดอยู่แล้ว"), &jab_core::keys::hint(&app(|a| a.settings.clone())));
         }
         hook::start(h);
         let raw = h.0 as isize;
         std::thread::spawn(move || rescue(raw));
-        // Works even while an administrator window has focus, where the hook cannot see keys.
-        if let Err(e) = RegisterHotKey(Some(h), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S.0 as u32) {
-            log::write(&format!("backup key Ctrl+Alt+S is taken: {e}"));
-        }
+        keys::apply(h, &app(|a| a.settings.clone()));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&m);

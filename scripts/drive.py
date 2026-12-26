@@ -32,6 +32,12 @@ def key(vk, mods=()):
     u.keybd_event(vk, 0, 1 if vk == 0x2C else 0, 0); time.sleep(0.03)
     u.keybd_event(vk, 0, 3 if vk == 0x2C else 2, 0)
     for m in reversed(mods): u.keybd_event(m, 0, 2, 0)
+class MOUSE(C.Structure): _fields_ = [("type", W.DWORD), ("gap", W.DWORD), ("x", W.LONG), ("y", W.LONG), ("data", W.DWORD), ("flags", W.DWORD), ("time", W.DWORD), ("extra", C.c_void_p)]
+def real_click(x, y):
+    """Move and click in one piece, so a hand on the mouse cannot get in between."""
+    vx, vy, vw, vh = (u.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+    ax, ay = ((x - vx) * 65536 + 32768) // vw, ((y - vy) * 65536 + 32768) // vh
+    u.SendInput(3, (MOUSE * 3)(*(MOUSE(0, 0, ax, ay, 0, f | 0xC000, 0, None) for f in (1, 3, 5))), C.sizeof(MOUSE))
 class PMC(C.Structure):
     _fields_ = [("cb", W.DWORD), ("pf", W.DWORD)] + [(n, C.c_size_t) for n in
         ("peak_ws", "ws", "a", "b", "c", "d", "pagefile", "peak_pagefile", "private")]

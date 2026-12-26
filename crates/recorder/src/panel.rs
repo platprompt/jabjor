@@ -80,14 +80,6 @@ pub fn volume_at(r: RECT, x: i32) -> u32 {
     if v.abs_diff(100) < 8 { 100 } else { v }
 }
 
-unsafe fn switch(dc: HDC, x: i32, y: i32, on: bool) -> RECT {
-    let r = RECT { left: x, top: y, right: x + 38, bottom: y + 22 };
-    win::tile(dc, r, 11, if on { win::WHITE } else { 0x3A3A3A });
-    let k = if on { r.right - 19 } else { r.left + 3 };
-    win::tile(dc, RECT { left: k, top: y + 3, right: k + 16, bottom: y + 19 }, 8, if on { win::BLACK } else { win::SOFT });
-    r
-}
-
 pub unsafe fn draw(dc: HDC, l: &Look) -> Vec<(RECT, Hit)> {
     let mut hots = vec![];
     let (font, small, bold, big) = (win::ui_font(14, false), win::ui_font(13, false), win::ui_font(14, true), win::ui_font(17, true));
@@ -108,7 +100,7 @@ pub unsafe fn draw(dc: HDC, l: &Look) -> Vec<(RECT, Hit)> {
         let any = list.is_none_or(|d| !d.is_empty());
         let on = on && any;
         let ink = if on { win::WHITE } else { win::SOFT };
-        let s = switch(dc, PAD, y + 6, on);
+        let s = win::switch(dc, PAD, y + 6, on);
         if any {
             hots.push((RECT { left: s.left - 6, top: y, right: 240, bottom: y + 28 }, Hit::Turn(what)));
         }
@@ -184,7 +176,7 @@ pub unsafe fn draw(dc: HDC, l: &Look) -> Vec<(RECT, Hit)> {
         (PAD, tr("Mouse pointer", "เคอร์เซอร์เมาส์"), l.cfg.record_cursor, Hit::Pointer),
         (W / 2 + 10, tr("Show clicks", "โชว์จุดที่คลิก"), l.cfg.record_clicks, Hit::Clicks),
     ] {
-        switch(dc, x, y + 5, on);
+        win::switch(dc, x, y + 5, on);
         win::text(dc, font, name, RECT { left: x + 50, top: y, right: x + 200, bottom: y + 32 }, win::WHITE, DT_LEFT);
         hots.push((RECT { left: x - 6, top: y, right: x + 190, bottom: y + 32 }, hit));
     }

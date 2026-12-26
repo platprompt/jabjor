@@ -188,7 +188,7 @@ fn perform(h: HWND, l: Later) {
                 }
                 Err(_) => {
                     let ok = Command::new(win::sibling("jabjor.exe")).spawn().is_ok();
-                    with(h, |a| a.say(if ok { tr("Capture is running. Press PrintScreen", "เปิดตัวแคปแล้ว กด PrintScreen ได้เลย") } else { tr("jabjor.exe is missing from the program folder", "ไม่พบไฟล์ jabjor.exe ในโฟลเดอร์โปรแกรม") }));
+                    with(h, |a| a.say(&if ok { format!("{} {}", tr("Capture is running.", "เปิดตัวแคปแล้ว"), jab_core::keys::hint(&jab_core::settings::Settings::load())) } else { tr("jabjor.exe is missing from the program folder", "ไม่พบไฟล์ jabjor.exe ในโฟลเดอร์โปรแกรม").into() }));
                 }
             }
         },

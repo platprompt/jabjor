@@ -213,21 +213,6 @@ unsafe fn draw_bar(dc: HDC, s: &State) {
 }
 
 /// Draw off screen first, so nothing flickers.
-unsafe fn paint(h: HWND, draw: impl FnOnce(HDC)) {
-    let mut ps = PAINTSTRUCT::default();
-    let screen = BeginPaint(h, &mut ps);
-    let mut r = RECT::default();
-    let _ = GetClientRect(h, &mut r);
-    let dc = CreateCompatibleDC(Some(screen));
-    let bmp = CreateCompatibleBitmap(screen, r.right, r.bottom);
-    let old = SelectObject(dc, bmp.into());
-    draw(dc);
-    let _ = BitBlt(screen, 0, 0, r.right, r.bottom, Some(dc), 0, 0, SRCCOPY);
-    SelectObject(dc, old);
-    let _ = DeleteObject(bmp.into());
-    let _ = DeleteDC(dc);
-    let _ = EndPaint(h, &ps);
-}
 unsafe fn redraw(h: HWND) {
     let _ = InvalidateRect(Some(h), None, false);
 }
@@ -275,7 +260,7 @@ unsafe fn tick(h: HWND, s: &mut State) {
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(s) = state() else { return DefWindowProcW(h, m, w, l) };
     match m {
-        WM_PAINT => paint(h, |dc| draw_bar(dc, s)),
+        WM_PAINT => win::paint(h, |dc| draw_bar(dc, s)),
         WM_ERASEBKGND => return LRESULT(1),
         WM_TIMER if w.0 == TIMER_TICK => tick(h, s),
         WM_TIMER if w.0 == TIMER_COUNT => {
@@ -461,7 +446,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             let quiet = s.sound.first().is_some_and(|k| k.knobs.silent_for(3));
             let look = Look { cfg: &s.cfg, devices: s.devices.as_ref(), levels: s.levels, quiet, size, hover: s.hover };
             let mut hots = vec![];
-            paint(h, |dc| hots = panel::draw(dc, &look));
+            win::paint(h, |dc| hots = panel::draw(dc, &look));
             s.hots = hots;
         }
         WM_ERASEBKGND => return LRESULT(1),
@@ -536,7 +521,7 @@ unsafe fn show_panel(bar: HWND, s: &mut State, work: RECT) -> Result<()> {
 
 unsafe extern "system" fn count_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(s) = state().filter(|_| m == WM_PAINT) else { return DefWindowProcW(h, m, w, l) };
-    paint(h, |dc| {
+    win::paint(h, |dc| {
         let r = RECT { left: 0, top: 0, right: 120, bottom: 120 };
         win::fill(dc, r, win::BLACK);
         let f = win::ui_font(64, true);
@@ -716,7 +701,7 @@ fn main() -> Result<()> {
         }
         let area = parse_rect();
         if area.is_none() && !std::env::args().any(|a| a == "--wait") {
-            message(None, tr("Start a recording from jabjor with Shift+PrintScreen", "เปิดตัวอัดวิดีโอจาก jabjor โดยกด Shift+PrintScreen"), MB_OK);
+            message(None, tr("Start a recording from the jabjor icon beside the clock", "เริ่มอัดวิดีโอได้จากไอคอน jabjor ข้างนาฬิกา"), MB_OK);
             return Ok(());
         }
         let (start, jobs) = channel::<(Job, PathBuf, PathBuf)>();

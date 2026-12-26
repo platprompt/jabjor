@@ -1,6 +1,7 @@
 //! Shared parts of jabjor: image buffer, annotation document, capture library, settings.
 pub mod doc;
 pub mod image;
+pub mod keys;
 pub mod lang;
 pub mod log;
 pub mod settings;
@@ -11,6 +12,7 @@ pub const APP_NAME: &str = "jabjor";
 /// Window classes other processes look up to talk to a running instance.
 pub const CLASS_CAPTURE: &str = "jabjor.Capture";
 pub const CLASS_EDITOR: &str = "jabjor.Editor";
+pub const CLASS_KEYS: &str = "jabjor.Keys";
 pub const CLASS_RECORDER: &str = "jabjor.Recorder";
 /// WM_COPYDATA id: payload is a UTF-16 path to open in the editor.
 pub const COPYDATA_OPEN: usize = 0x534D_0001;

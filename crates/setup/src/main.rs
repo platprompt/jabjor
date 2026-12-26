@@ -186,7 +186,7 @@ unsafe fn draw(dc: HDC, s: &State, l: Look, dpi: i32) {
         }
         Page::Done if removing() => say(136, &[tr("Your pictures and videos are still in the picture folder.", "ภาพและวิดีโอยังอยู่ในโฟลเดอร์ภาพเหมือนเดิม")]),
         Page::Done => say(136, &[
-            tr("Press PrintScreen to capture.", "กด PrintScreen เพื่อแคปได้เลย"),
+            &jab_core::keys::hint(&jab_core::settings::Settings::load()),
             tr("Right-click its icon beside the clock for the menu.", "ไอคอนอยู่ข้างนาฬิกา คลิกขวาเพื่อเปิดเมนู"),
         ]),
         Page::Failed(Fault::Folder) => say(204, &[

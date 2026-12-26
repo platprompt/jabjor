@@ -72,7 +72,6 @@ pub fn start(area: RECT, ctl: Arc<Control>, stop: Arc<AtomicBool>) {
                 GetWindowThreadProcessId(WindowFromPoint(p), Some(&mut owner));
                 if inside && owner != std::process::id() && ctl.started.load(Relaxed) && !ctl.paused.load(Relaxed) {
                     now = Some((p, Instant::now()));
-                    let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
                 }
             }
             if let Some((p, since)) = now {
@@ -86,6 +85,8 @@ pub fn start(area: RECT, ctl: Arc<Control>, stop: Arc<AtomicBool>) {
                 let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
                 let at = POINT { x: p.x - SIZE / 2, y: p.y - SIZE / 2 };
                 let _ = UpdateLayeredWindow(h, None, Some(&at), Some(&SIZE2), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+                // The click may have just brought another always-on-top window in front of the ring.
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
         }
         if let Ok(hook) = hook {

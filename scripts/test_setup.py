@@ -41,10 +41,12 @@ try:
     check("update closes what is open", quiet() == 0 and a.poll() is not None and e.poll() is not None)
     check("jabjor is running again", find("jabjor.Capture", 5)); check("same folder, same choices", names() == ALL and reg(RUN, "jabjor"))
     # Update in the middle of a recording.
-    h = find("jabjor.Capture"); post(h, TRIGGER, 5); o = find("jabjor.Overlay", 5); time.sleep(2.5); post(o, 0x100, 0x0D); r = find("jabjor.Recorder", 8); time.sleep(3)
+    h = find("jabjor.Capture"); post(h, TRIGGER, 5); o = find("jabjor.Overlay", 5); time.sleep(2.5); post(o, 0x100, 0x0D); r = find("jabjor.Recorder", 8); wait(lambda: (p / "log.txt").exists() and "started" in (p / "log.txt").read_text(encoding="utf-8")); time.sleep(3)
     check("update during a recording works", r and quiet() == 0 and find("jabjor.Capture", 5)); v = pictures(p, "mp4")
     i = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", *map(str, v[:1])], capture_output=True, text=True).stdout.strip()
     check("and the video is saved and opens", len(v) == 1 and float(i or 0) > 1.5, i + " s")
+    # An error message nobody answered must not stop an update.
+    m = subprocess.Popen([str(d / "jabjor-recorder.exe")]); find("#32770", 5); time.sleep(0.5); check("update with a message left open", m.poll() is None and quiet() == 0 and wait(lambda: m.poll() is not None))
     # A file that is not jabjor's stays.
     (d / "mine.txt").write_text("x"); subprocess.run([str(d / "jabjor-uninstall.exe"), "/quiet"])
     check("removing closes jabjor and keeps other files", wait(lambda: names() == ["mine.txt"]) and wait(lambda: not reg(KEY, "DisplayName")), names())

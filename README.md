@@ -30,6 +30,8 @@ jabjor waits beside the clock; right-click its icon for the menu.
 | Shift+PrintScreen | Record video: choose the area, then what to record. Press again to stop |
 | Ctrl+Alt+S | Spare key that also works over administrator windows |
 
+These are the keys it starts with. To change one, right-click the icon, choose **Keyboard shortcuts**, click the key and press the new one: it is saved and works at once. A key that types something needs Ctrl, Alt or Win with it. If another capture program uses the same key, jabjor gets it first while it runs. Over administrator windows the other program may still get it, so turn the key off there too if that matters.
+
 A long page starts from what is on screen and goes down, so scroll to the top first to get all of it. While it runs, Enter stops there and keeps the picture, Esc throws it away. Bars that stay in place, such as a page header or chat button, appear once. The longest picture is 30,000 pixels.
 
 ### Recording
@@ -95,6 +97,7 @@ A sidebar that stays in place while the page scrolls repeats down a long picture
 [ดาวน์โหลด jabjor-setup.exe](https://github.com/platprompt/jabjor/releases/latest/download/jabjor-setup.exe) เปิดแล้วกด Install เสร็จแล้วกด PrintScreen ได้เลย
 **อัดวิดีโอ** กด Shift+PrintScreen เลือกพื้นที่ แล้วเลือกไมค์ เสียงคอม และกล้อง แต่ละอย่างปิดเปิดได้ทั้งก่อนอัดและระหว่างอัด
 **ตัดวิดีโอ** เปิดวิดีโอใน Editor ลากบนแถบด้านล่างเพื่อเลือกช่วง แล้วกดตัดทิ้งหรือเก็บเฉพาะช่วงนี้ บันทึกเป็น MP4 หรือ GIF ได้ ไฟล์ต้นฉบับยังอยู่ครบ
+**ตั้งปุ่มลัด** คลิกขวาที่ไอคอนข้างนาฬิกา เลือก **Keyboard shortcuts** คลิกปุ่มที่จะเปลี่ยน แล้วกดปุ่มใหม่บนแป้นพิมพ์ บันทึกให้ทันที
 **ดูดสี** กด C ตอนแคป หรือกด I ใน Editor แล้วคลิกที่ภาพ
 ถ้า Windows ขึ้นหน้าต่างสีน้ำเงิน ให้กด **More info** แล้วกด **Run anyway** เพราะไฟล์ยังไม่มีใบรับรองแบบเสียเงิน
 เปลี่ยนเมนูเป็นไทยได้ที่ไอคอนข้างนาฬิกา คลิกขวา เลือก **Language** แล้วเลือก **ไทย**

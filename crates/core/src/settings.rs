@@ -6,7 +6,9 @@ use std::{fs, path::PathBuf};
 pub struct Settings {
     /// Where captures are kept. Empty means Pictures\jabjor.
     pub folder: String,
+    /// Shortcuts on. The name is from when Print Screen was the only key.
     pub own_print_screen: bool,
+    pub keys: crate::keys::Keys,
     pub open_editor: bool,
     pub copy_to_clipboard: bool,
     pub include_cursor: bool,
@@ -34,6 +36,7 @@ impl Default for Settings {
         Self {
             folder: String::new(),
             own_print_screen: true,
+            keys: Default::default(),
             open_editor: true,
             copy_to_clipboard: true,
             include_cursor: false,
@@ -88,5 +91,7 @@ mod tests {
     fn missing_fields_take_defaults() {
         let s: Settings = serde_json::from_str(r#"{"include_cursor":true}"#).unwrap();
         assert!(s.include_cursor && s.own_print_screen && s.record_fps == 30);
+        let s: Settings = serde_json::from_str(r#"{"keys":{"area":"Ctrl+F9","screen":"nonsense"}}"#).unwrap();
+        assert_eq!((s.keys.area.name(), s.keys.screen.is_set(), s.keys.record.name()), ("Ctrl+F9".into(), false, "Shift+PrintScreen".into()));
     }
 }

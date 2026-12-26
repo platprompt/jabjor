@@ -272,6 +272,30 @@ pub unsafe fn tile(dc: HDC, r: RECT, k: i32, rgb: u32) {
         }
     }
 }
+/// An on/off switch. Returns where it is.
+pub unsafe fn switch(dc: HDC, x: i32, y: i32, on: bool) -> RECT {
+    let r = RECT { left: x, top: y, right: x + 38, bottom: y + 22 };
+    tile(dc, r, 11, if on { WHITE } else { 0x3A3A3A });
+    let k = if on { r.right - 19 } else { r.left + 3 };
+    tile(dc, RECT { left: k, top: y + 3, right: k + 16, bottom: y + 19 }, 8, if on { BLACK } else { SOFT });
+    r
+}
+/// Answer WM_PAINT without flicker: draw aside, then copy.
+pub unsafe fn paint(h: HWND, draw: impl FnOnce(HDC)) {
+    let mut ps = PAINTSTRUCT::default();
+    let screen = BeginPaint(h, &mut ps);
+    let mut r = RECT::default();
+    let _ = GetClientRect(h, &mut r);
+    let dc = CreateCompatibleDC(Some(screen));
+    let bmp = CreateCompatibleBitmap(screen, r.right, r.bottom);
+    let old = SelectObject(dc, bmp.into());
+    draw(dc);
+    let _ = BitBlt(screen, 0, 0, r.right, r.bottom, Some(dc), 0, 0, SRCCOPY);
+    SelectObject(dc, old);
+    let _ = DeleteObject(bmp.into());
+    let _ = DeleteDC(dc);
+    let _ = EndPaint(h, &ps);
+}
 pub unsafe fn text(dc: HDC, font: HFONT, t: &str, mut r: RECT, rgb: u32, how: DRAW_TEXT_FORMAT) {
     let old = SelectObject(dc, font.into());
     SetBkMode(dc, TRANSPARENT);

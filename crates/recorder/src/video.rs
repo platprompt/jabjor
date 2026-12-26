@@ -210,6 +210,8 @@ pub fn prepare() -> Result<Ready> {
     }
 }
 
+const SHORTEST_MS: u64 = 300;
+
 /// Records until `ctl.stop`. Returns once the file is complete.
 pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()> {
     unsafe {
@@ -285,8 +287,11 @@ pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()
 
         let end = loop {
             let t = now() - epoch;
+            // Stopped within the first moment, paused or not: go on until there is enough for a file
+            // that opens. Without a single packet of sound it would not.
             let stopping = ctl.stop.load(Relaxed);
-            let paused = ctl.paused.load(Relaxed);
+            let short = stopping && ctl.active_ms.load(Relaxed) < SHORTEST_MS;
+            let paused = ctl.paused.load(Relaxed) && !short;
             match pauses.last_mut() {
                 Some(p) if p.1 == i64::MAX => {
                     if !paused {
@@ -317,7 +322,7 @@ pub fn record(ready: &Ready, job: &Job, ctl: &Control, path: &Path) -> Result<()
             }
             // Sound packets arrive late, so mix a little behind the picture.
             sound(t - 2_000_000, &pauses)?;
-            if stopping {
+            if stopping && !short {
                 break t;
             }
             let next = if paused { 200_000 } else { (frames * frame_len - active).clamp(10_000, 200_000) };

@@ -573,7 +573,7 @@ impl App {
             }
             let Some(img) = &self.img else {
                 let y = c.y + c.h * 0.4;
-                words(tr("Press PrintScreen to capture", "กด PrintScreen เพื่อแคปภาพ"), 22.0, true, y, t.text)?;
+                words(&jab_core::keys::hint(&jab_core::settings::Settings::load()), 22.0, true, y, t.text)?;
                 words(tr("Or pick one from the library on the right, or drop a PNG or MP4 here", "หรือเลือกจากคลังทางขวา ลากไฟล์ PNG หรือ MP4 มาวางก็ได้"), 14.0, false, y + 42.0 * s, t.muted)?;
                 return Ok(());
             };
