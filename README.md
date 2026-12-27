@@ -2,7 +2,47 @@
 
 A small screen capture tool for Windows: pictures, long scrolling pages and video with sound and camera, with an editor for arrows, boxes, text, steps, highlights and blur that also cuts video. Written in Rust, three small programs, no account, no watermark, no time limit, nothing sent anywhere.
 
-![The jabjor editor](docs/editor.png)
+![The jabjor editor: a captured shop page with a step number, a box, a highlight, a callout and a blurred phone number](docs/editor.png)
+
+## What it does
+
+### Capture an area, a window or a screen
+
+Press PrintScreen and drag, or click a window. The size, the exact pixel and its colour are shown while you choose.
+
+![Choosing an area of a web page, with the rest of the screen dimmed](docs/capture.jpg)
+
+### Capture a whole web page
+
+Click the page and it scrolls by itself. You get one picture from top to bottom.
+
+| Click the page | Get all of it |
+|---|---|
+| ![Long page mode with the web page chosen](docs/long-choose.jpg) | ![The finished long picture open in the editor](docs/long-page.jpg) |
+
+### Record video with sound and camera
+
+Choose the microphone, computer sound and camera before you start. A line under each slider shows that sound is coming in.
+
+![The panel before a recording, over the web page to be recorded](docs/record.jpg)
+
+### Cut the video
+
+Drag on the film strip to choose a part, then cut it out or keep only that part. Save as MP4 or GIF.
+
+![A recording in the editor with a part of the film strip chosen](docs/video.jpg)
+
+### Choose your own keys
+
+Click a key, press the new one, and it is saved.
+
+<img src="docs/keys.png" width="420" alt="The keyboard shortcuts window">
+
+### Light or dark, English or Thai
+
+![The same editor in the light theme with Thai menus](docs/editor-thai.png)
+
+The shop in these pictures is made up, and its photos were made with AI. The device names in the recording panel are examples.
 
 The menus are in English. Thai is built in: choose **Language** in the tray menu, or press **EN** at the bottom of the editor.
 
