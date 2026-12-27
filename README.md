@@ -50,6 +50,8 @@ The menus are in English. Thai is built in: choose **Language** in the tray menu
 
 [**Download jabjor-setup.exe**](https://github.com/platprompt/jabjor/releases/latest/download/jabjor-setup.exe) and open it. Windows 10 version 2004 or later, 64-bit. It installs for you only and needs no administrator rights.
 
+Tested on one Windows 11 PC so far. Windows 10 and recordings of an hour or more have not been tested yet.
+
 The file has no paid code-signing certificate, so Windows may show *Windows protected your PC* the first time. Choose **More info**, then **Run anyway**. Each release lists the SHA-256 of its files if you want to check yours first.
 
 - **Update:** open the newer setup. It closes JabJor, saves a recording in progress and starts JabJor again. Your settings stay.
@@ -61,7 +63,7 @@ The file has no paid code-signing certificate, so Windows may show *Windows prot
 
 JabJor waits beside the clock. Click its icon to capture, right-click it for the menu.
 
-**To open the editor**, search Windows for **JabJor Editor**, or right-click the icon and choose **Open editor**. Your earlier pictures and videos are on its right side.
+**To open the editor**, search Windows for **JabJor Editor**, or right-click the icon and choose **Open editor**. Opening JabJor again from the Start menu while it runs shows the editor too. Your earlier pictures and videos are on its right side.
 
 | Key | What it does |
 |---|---|
@@ -139,14 +141,29 @@ JabJor is free, at home and at work. You may copy it, change it and share it. Yo
 
 ## ภาษาไทย
 
-โปรแกรมแคปจอ แคปหน้าเว็บยาว แก้ภาพ และอัดวิดีโอสำหรับ Windows
-[ดาวน์โหลด jabjor-setup.exe](https://github.com/platprompt/jabjor/releases/latest/download/jabjor-setup.exe) เปิดแล้วกด Install เสร็จแล้วกด PrintScreen ได้เลย
-**เปิด Editor** ค้นใน Windows ว่า **JabJor Editor** หรือคลิกขวาที่ไอคอนข้างนาฬิกาแล้วเลือก **Open editor** ภาพและวิดีโอเก่าอยู่แถบขวา
-**อัดวิดีโอ** กด Shift+PrintScreen เลือกพื้นที่ แล้วเลือกไมค์ เสียงคอม และกล้อง แต่ละอย่างปิดเปิดได้ทั้งก่อนอัดและระหว่างอัด
-**ตัดวิดีโอ** เปิดวิดีโอใน Editor ลากบนแถบด้านล่างเพื่อเลือกช่วง แล้วกดตัดทิ้งหรือเก็บเฉพาะช่วงนี้ บันทึกเป็น MP4 หรือ GIF ได้ ไฟล์ต้นฉบับยังอยู่ครบ
-**ตั้งปุ่มลัด** คลิกขวาที่ไอคอนข้างนาฬิกา เลือก **Keyboard shortcuts** คลิกปุ่มที่จะเปลี่ยน แล้วกดปุ่มใหม่บนแป้นพิมพ์ บันทึกให้ทันที
-**ดูดสี** กด C ตอนแคป หรือกด I ใน Editor แล้วคลิกที่ภาพ
-ถ้า Windows ขึ้นหน้าต่างสีน้ำเงิน ให้กด **More info** แล้วกด **Run anyway** เพราะไฟล์ยังไม่มีใบรับรองแบบเสียเงิน
-**ใช้ฟรี** ทั้งส่วนตัวและในที่ทำงาน คัดลอก แก้ และแจกต่อได้ แต่ห้ามนำไปขาย เงื่อนไขเต็มอยู่ใน [LICENSE](LICENSE)
-เปลี่ยนเมนูเป็นไทยได้ที่ไอคอนข้างนาฬิกา คลิกขวา เลือก **Language** แล้วเลือก **ไทย**
-ไฟล์ต้นฉบับในคลังภาพยังเห็นส่วนที่เบลอไว้ เวลาส่งให้คนอื่นให้ใช้ปุ่มคัดลอกหรือบันทึก
+โปรแกรมแคปจอ แคปหน้าเว็บยาว แก้ภาพ และอัดวิดีโอสำหรับ Windows ใช้ฟรี
+
+### ติดตั้ง
+
+1. [ดาวน์โหลด jabjor-setup.exe](https://github.com/platprompt/jabjor/releases/latest/download/jabjor-setup.exe) แล้วเปิดไฟล์
+2. ถ้า Windows ขึ้นหน้าต่างสีน้ำเงิน ให้กด **More info** แล้วกด **Run anyway** เพราะไฟล์ยังไม่มีใบรับรองแบบเสียเงิน
+3. กด **Install** เสร็จแล้วกด PrintScreen เพื่อแคปได้เลย
+
+**เปลี่ยนเมนูเป็นไทย** คลิกขวาที่ไอคอนข้างนาฬิกา เลือก **Language** แล้วเลือก **ไทย**
+
+ตอนนี้ทดสอบบน Windows 11 เครื่องเดียว ยังไม่ได้ทดสอบบน Windows 10 และการอัดยาวเป็นชั่วโมง
+
+### วิธีใช้
+
+- **เปิด Editor** ค้นใน Windows ว่า **JabJor Editor** หรือคลิกขวาที่ไอคอนข้างนาฬิกาแล้วเลือก **Open editor** ถ้าเปิด JabJor ซ้ำจากเมนู Start ตอนที่ทำงานอยู่แล้วก็เข้า Editor เหมือนกัน ภาพและวิดีโอเก่าอยู่แถบขวา
+- **แคปหน้าเว็บยาว** กด Ctrl+Shift+PrintScreen แล้วคลิกที่หน้าเว็บ โปรแกรมจะเลื่อนลงและต่อเป็นภาพเดียวให้
+- **อัดวิดีโอ** กด Shift+PrintScreen เลือกพื้นที่ แล้วเลือกไมค์ เสียงคอม และกล้อง แต่ละอย่างปิดเปิดได้ทั้งก่อนอัดและระหว่างอัด กดปุ่มเดิมอีกครั้งเพื่อหยุด
+- **ตัดวิดีโอ** เปิดวิดีโอใน Editor ลากบนแถบด้านล่างเพื่อเลือกช่วง แล้วกดตัดทิ้งหรือเก็บเฉพาะช่วงนี้ บันทึกเป็น MP4 หรือ GIF ได้ ไฟล์ต้นฉบับยังอยู่ครบ
+- **ตั้งปุ่มลัด** คลิกขวาที่ไอคอนข้างนาฬิกา เลือก **Keyboard shortcuts** คลิกปุ่มที่จะเปลี่ยน แล้วกดปุ่มใหม่บนแป้นพิมพ์ บันทึกให้ทันที
+- **ดูดสี** กด C ตอนแคป หรือกด I ใน Editor แล้วคลิกที่ภาพ
+
+**ส่งภาพที่เบลอให้คนอื่น** ให้ใช้ปุ่มคัดลอกหรือบันทึก อย่าส่งไฟล์ต้นฉบับจากคลังภาพ เพราะยังเห็นส่วนที่เบลอไว้
+
+### เงื่อนไขการใช้
+
+ใช้ฟรีทั้งส่วนตัวและในที่ทำงาน คัดลอก แก้ และแจกต่อได้ แต่ห้ามนำไปขาย เงื่อนไขเต็มอยู่ใน [LICENSE](LICENSE)
