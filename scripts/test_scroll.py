@@ -54,7 +54,8 @@ try:
             for k in range(40):
                 u.SetWindowPos(b, W.HWND(-1), 0, 0, 0, 0, 0x43); time.sleep(0.05)
                 if u.GetAncestor(u.WindowFromPoint(W.POINT(560, 440)), 2) == b: return b
-            sys.exit("the test browser window is covered by another window")
+            q = u.WindowFromPoint(W.POINT(560, 440)); c = C.create_unicode_buffer(80); u.GetClassNameW(u.GetAncestor(q, 2), c, 80); r = W.RECT(); u.GetWindowRect(b, C.byref(r))
+            sys.exit(f"the test browser window at {r.left, r.top, r.right, r.bottom} is covered by another window: {c.value}")
         for name in [x for x in pages if len(sys.argv) < 3 or x in sys.argv[2]]:
             b = show(name); n += 1; t = time.time(); begin(b); seen = watch(); f = wait_new(p, n, wait=30); took = time.time() - t
             if len(f) < n: check(name, False, "no picture"); n = len(f); continue

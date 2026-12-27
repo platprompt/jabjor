@@ -153,7 +153,7 @@ pub fn hint(s: &crate::settings::Settings) -> String {
     if s.own_print_screen && s.keys.area.is_set() {
         format!("{} {} {}", tr("Press", "กด"), s.keys.area.name(), tr("to capture", "เพื่อแคป"))
     } else {
-        tr("Click the jabjor icon beside the clock to capture", "คลิกไอคอน jabjor ข้างนาฬิกาเพื่อแคป").into()
+        tr("Click the JabJor icon beside the clock to capture", "คลิกไอคอน JabJor ข้างนาฬิกาเพื่อแคป").into()
     }
 }
 

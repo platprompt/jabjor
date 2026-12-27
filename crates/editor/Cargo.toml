@@ -27,5 +27,5 @@ jab-core.workspace = true
 winresource = "0.1"
 
 [package.metadata.winresource]
-ProductName = "jabjor"
-FileDescription = "jabjor Editor"
+ProductName = "JabJor"
+FileDescription = "JabJor Editor"

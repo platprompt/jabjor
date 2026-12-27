@@ -28,8 +28,8 @@ $text = foreach ($p in $meta.packages | Where-Object source | Sort-Object name, 
         ForEach-Object { Get-Content $_.FullName -Encoding UTF8; '' }
 }
 $own = Get-Content LICENSE -Encoding UTF8
-$head = 'jabjor is built with these libraries. JPEG writing is based in part on the work of the Independent JPEG Group.', ''
-[IO.File]::WriteAllLines("$PWD\dist\licenses.txt", [string[]](@('== jabjor', '') + $own + '' + $head + $text))
+$head = 'JabJor is built with these libraries. JPEG writing is based in part on the work of the Independent JPEG Group.', ''
+[IO.File]::WriteAllLines("$PWD\dist\licenses.txt", [string[]](@('== JabJor', '') + $own + '' + $head + $text))
 
 # Built without a payload the setup program is the uninstaller; built again with one, it installs.
 Copy-Item dist\*.exe, dist\licenses.txt dist\payload

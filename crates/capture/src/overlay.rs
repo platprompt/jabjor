@@ -469,7 +469,7 @@ pub fn select(img: &Image, origin: POINT, mode: Mode, on_video: fn()) -> Result<
         });
         let h = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            class, w!("jabjor"), WS_POPUP,
+            class, w!("JabJor"), WS_POPUP,
             origin.x, origin.y, s.size.0, s.size.1,
             None, None, None, None,
         )?;

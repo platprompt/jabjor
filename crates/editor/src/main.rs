@@ -194,7 +194,7 @@ fn perform(h: HWND, l: Later) {
         },
         Later::Title => {
             let name = with(h, |a| a.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())).flatten();
-            let t = win::wide(name.map_or(jab_core::APP_NAME.into(), |n| format!("{n} - {}", jab_core::APP_NAME)));
+            let t = win::wide(name.map_or(jab_core::TITLE.into(), |n| format!("{n} - {}", jab_core::TITLE)));
             unsafe {
                 let _ = SetWindowTextW(h, PCWSTR(t.as_ptr()));
             }
@@ -740,7 +740,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         WM_CLOSE | WM_ENDSESSION => {
             if with(h, |a| a.clip.as_ref().is_some_and(|c| c.job.is_some())) == Some(true) {
                 let t = win::wide(tr("The video is still being saved. Stop it and close?", "ยังบันทึกวิดีโออยู่ หยุดแล้วปิดเลยไหม?"));
-                if m == WM_CLOSE && MessageBoxW(Some(h), PCWSTR(t.as_ptr()), w!("jabjor"), MB_YESNO | MB_ICONWARNING) != IDYES {
+                if m == WM_CLOSE && MessageBoxW(Some(h), PCWSTR(t.as_ptr()), w!("JabJor"), MB_YESNO | MB_ICONWARNING) != IDYES {
                     return LRESULT(0);
                 }
                 with(h, |a| {
@@ -851,7 +851,7 @@ fn main() -> Result<()> {
         let k = mi.rcWork;
         let (kw, kh) = (k.right - k.left, k.bottom - k.top);
         let (ww, wh) = ((kw * 86 / 100).max(960).min(kw), (kh * 88 / 100).max(640).min(kh));
-        let name = win::wide(jab_core::APP_NAME);
+        let name = win::wide(jab_core::TITLE);
         let h = CreateWindowExW(
             WS_EX_ACCEPTFILES, PCWSTR(class.as_ptr()), PCWSTR(name.as_ptr()), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             k.left + (kw - ww) / 2, k.top + (kh - wh) / 2, ww, wh, None, None, Some(inst), None,

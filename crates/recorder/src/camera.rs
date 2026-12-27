@@ -220,7 +220,7 @@ impl Camera {
         let width = width.min((area.right - area.left) * 2 / 5).clamp(160, 960);
         let (hgt, gap) = (width * 9 / 16, 16);
         let win = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, w!("jabjor camera"), WS_POPUP,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, w!("JabJor camera"), WS_POPUP,
             area.right - width - gap, area.bottom - hgt - gap, width, hgt, None, None, None, None,
         )?;
         let shared = Arc::new(Shared::default());

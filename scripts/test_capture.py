@@ -35,6 +35,12 @@ try:
     for n in range(12):
         post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.05); post(o, 0x100, 0x1B); gone("jabjor.Overlay")
     key(0x2C, (0x11,)); check("still works after 12 more rounds", len(wait_new(p, 6)) == 6)
+    if u.FindWindowW("jabjor.Editor", None): print("SKIP opening it again: an editor is open")
+    else:
+        app2 = start("jabjor.exe", "--background"); check("a second start in the background does nothing", app2.wait(5) == 0 and not u.FindWindowW("jabjor.Overlay", None) and not u.FindWindowW("jabjor.Editor", None))
+        t = time.time(); app2 = start("jabjor.exe"); e = find("jabjor.Editor", 8); check("opening it again shows the editor", app2.wait(5) == 0 and e and not u.FindWindowW("jabjor.Overlay", None), f"{(time.time()-t)*1000:.0f} ms"); time.sleep(0.5)
+        u.ShowWindow(e, 6); time.sleep(0.4); start("jabjor.exe").wait(5); time.sleep(0.8); check("and brings back a minimised one", not u.IsIconic(e) and find("jabjor.Editor") == e); post(e, 0x10); check("which closes", gone("jabjor.Editor", 5))
+        post(h, TRIGGER, 6); e = find("jabjor.Editor", 8); check("Open editor in the menu", e); time.sleep(0.5); post(e, 0x10); gone("jabjor.Editor", 5)
     time.sleep(1); print("memory idle", idle, "after use", memory(app.pid))
     check("running", app.poll() is None)
 finally:

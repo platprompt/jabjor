@@ -1,6 +1,6 @@
 //! What installing and removing do, without any window. Everything belongs to the current user:
 //! no administrator rights, nothing outside the chosen folder, the shortcuts and two registry places.
-use jab_core::{lang, settings, win, APP_NAME, CLASS_CAPTURE, CLASS_EDITOR, CLASS_RECORDER, MSG_REC_STOP, MSG_TRIGGER};
+use jab_core::{lang, settings, win, APP_NAME, TITLE, CLASS_CAPTURE, CLASS_EDITOR, CLASS_RECORDER, MSG_REC_STOP, MSG_TRIGGER};
 use std::{ffi::c_void, fs, io, path::{Path, PathBuf}, process::Command, thread::sleep, time::{Duration, Instant}};
 use windows::{
     core::*,
@@ -14,9 +14,10 @@ use windows::{
 pub const FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/payload.rs"));
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAIN: &str = "jabjor.exe";
+const EDITOR: &str = "jabjor-editor.exe";
 const REMOVER: &str = "jabjor-uninstall.exe";
 /// Every file any version has installed. Only these are ever deleted.
-const KNOWN: [&str; 5] = [MAIN, "jabjor-editor.exe", "jabjor-recorder.exe", "licenses.txt", REMOVER];
+const KNOWN: [&str; 5] = [MAIN, EDITOR, "jabjor-recorder.exe", "licenses.txt", REMOVER];
 /// What the programs keep in their own settings folder.
 const SETTINGS: [&str; 6] = ["settings.json", "editor.json", "language", "theme", "log.txt", "log.old.txt"];
 const TRIGGER_QUIT: usize = 8;
@@ -57,8 +58,10 @@ pub fn default_dir() -> PathBuf {
 pub fn own_folder(picked: PathBuf) -> PathBuf {
     if picked.file_name().is_some_and(|n| n.eq_ignore_ascii_case(APP_NAME)) { picked } else { picked.join(APP_NAME) }
 }
-fn links() -> [PathBuf; 2] {
-    [&FOLDERID_Programs, &FOLDERID_Desktop].map(|f| known_folder(f).join("jabjor.lnk"))
+/// Two in the Start menu, so searching Windows finds the editor by itself, and one for the desktop.
+fn links() -> [PathBuf; 3] {
+    let start = known_folder(&FOLDERID_Programs);
+    [start.join("JabJor.lnk"), start.join("JabJor Editor.lnk"), known_folder(&FOLDERID_Desktop).join("JabJor.lnk")]
 }
 
 fn read(key: PCWSTR, name: PCWSTR) -> Option<String> {
@@ -84,7 +87,7 @@ pub fn installed() -> Option<(String, PathBuf)> {
 /// The choices to show first: as they are now, or for a new copy, starting with Windows.
 pub fn first_plan() -> Plan {
     match installed() {
-        Some((_, dir)) => Plan { dir, startup: read(RUN_KEY, w!("jabjor")).is_some(), desktop: links()[1].exists(), settings: false },
+        Some((_, dir)) => Plan { dir, startup: read(RUN_KEY, w!("jabjor")).is_some(), desktop: links()[2].exists(), settings: false },
         None => Plan { dir: default_dir(), startup: true, desktop: false, settings: false },
     }
 }
@@ -95,7 +98,7 @@ fn window(class: &str) -> Option<HWND> {
 }
 /// A message left open keeps its program running, and its file in use.
 fn close_messages() {
-    let title = win::wide(APP_NAME);
+    let title = win::wide(TITLE);
     unsafe {
         if let Ok(h) = FindWindowW(w!("#32770"), PCWSTR(title.as_ptr())) {
             let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -150,12 +153,14 @@ fn delete(p: &Path) -> io::Result<()> {
     })
 }
 
-fn link(at: &Path, exe: &Path) -> Result<()> {
+fn link(at: &Path, exe: &Path, about: PCWSTR) -> Result<()> {
+    // Saving over an old file would keep the capital letters of its name as they were.
+    let _ = fs::remove_file(at);
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let (exe, at) = (win::wide(exe), win::wide(at));
         l.SetPath(PCWSTR(exe.as_ptr()))?;
-        l.SetDescription(w!("Capture the screen, long pages and video"))?;
+        l.SetDescription(about)?;
         l.cast::<IPersistFile>()?.Save(PCWSTR(at.as_ptr()), true)
     }
 }
@@ -212,10 +217,12 @@ pub fn install(p: &Plan) -> std::result::Result<bool, Fault> {
 
     let exe = p.dir.join(MAIN);
     let result = with_com(|| -> Result<()> {
-        let [start, desktop] = links();
-        link(&start, &exe)?;
+        let [start, editor, desktop] = links();
+        let about = w!("Capture the screen, long pages and video");
+        link(&start, &exe, about)?;
+        link(&editor, &p.dir.join(EDITOR), w!("Edit pictures and cut videos"))?;
         if p.desktop {
-            link(&desktop, &exe)?;
+            link(&desktop, &exe, about)?;
         } else {
             let _ = fs::remove_file(desktop);
         }
@@ -227,7 +234,7 @@ pub fn install(p: &Plan) -> std::result::Result<bool, Fault> {
             }
         }
         let remover = p.dir.join(REMOVER);
-        write(APP_KEY, "DisplayName", APP_NAME)?;
+        write(APP_KEY, "DisplayName", TITLE)?;
         write(APP_KEY, "DisplayVersion", VERSION)?;
         write(APP_KEY, "Publisher", "platprompt")?;
         write(APP_KEY, "DisplayIcon", &exe.display().to_string())?;
@@ -324,6 +331,21 @@ mod tests {
         fs::remove_file(d.join("mine.txt")).unwrap();
         remove_files(&d);
         assert!(!d.exists());
+    }
+    #[test]
+    fn shortcuts_carry_the_new_name() {
+        let d = std::env::temp_dir().join(format!("jab-setup-links-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("jabjor.lnk"), "as before 0.4").unwrap();
+        let exe = std::env::current_exe().unwrap();
+        for l in &links()[..2] {
+            with_com(|| link(&d.join(l.file_name().unwrap()), &exe, w!("About"))).unwrap();
+        }
+        let mut names: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["JabJor Editor.lnk", "JabJor.lnk"]);
+        assert!(fs::metadata(d.join("JabJor.lnk")).unwrap().len() > 100);
+        fs::remove_dir_all(&d).unwrap();
     }
     #[test]
     fn every_packed_file_can_be_removed() {

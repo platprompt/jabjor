@@ -148,7 +148,7 @@ unsafe fn state() -> Option<&'static mut State> {
 
 fn message(h: Option<HWND>, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let t = win::wide(text);
-    unsafe { MessageBoxW(h, PCWSTR(t.as_ptr()), w!("jabjor"), style | MB_TOPMOST | MB_SETFOREGROUND) }
+    unsafe { MessageBoxW(h, PCWSTR(t.as_ptr()), w!("JabJor"), style | MB_TOPMOST | MB_SETFOREGROUND) }
 }
 
 unsafe fn draw_bar(dc: HDC, s: &State) {
@@ -509,7 +509,7 @@ unsafe fn show_panel(bar: HWND, s: &mut State, work: RECT) -> Result<()> {
     let a = s.area;
     let x = ((a.left + a.right - panel::W) / 2).clamp(work.left, (work.right - panel::W).max(work.left));
     let y = ((a.top + a.bottom - panel::H) / 2).clamp(work.top, (work.bottom - panel::H).max(work.top));
-    s.panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class, w!("jabjor"), WS_POPUP, x, y, panel::W, panel::H, None, None, None, None)?;
+    s.panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class, w!("JabJor"), WS_POPUP, x, y, panel::W, panel::H, None, None, None, None)?;
     win::round_window(s.panel);
     let _ = ShowWindow(s.panel, SW_SHOW);
     let _ = SetForegroundWindow(s.panel);
@@ -721,7 +721,7 @@ fn main() -> Result<()> {
         }
         let area = parse_rect();
         if area.is_none() && !std::env::args().any(|a| a == "--wait") {
-            message(None, tr("Start a recording from the jabjor icon beside the clock", "เริ่มอัดวิดีโอได้จากไอคอน jabjor ข้างนาฬิกา"), MB_OK);
+            message(None, tr("Start a recording from the JabJor icon beside the clock", "เริ่มอัดวิดีโอได้จากไอคอน JabJor ข้างนาฬิกา"), MB_OK);
             return Ok(());
         }
         let (start, jobs) = channel::<(Job, PathBuf, PathBuf)>();
@@ -733,7 +733,7 @@ fn main() -> Result<()> {
         let class = win::wide(CLASS_RECORDER);
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: win::app_icon(32), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(edge_proc), lpszClassName: EDGE, ..Default::default() });
-        let bar = CreateWindowExW(FLOATING, PCWSTR(class.as_ptr()), w!("jabjor"), WS_POPUP, 0, 0, BAR_W, BAR_H, None, None, None, None)?;
+        let bar = CreateWindowExW(FLOATING, PCWSTR(class.as_ptr()), w!("JabJor"), WS_POPUP, 0, 0, BAR_W, BAR_H, None, None, None, None)?;
         win::round_window(bar);
         let _ = SetWindowDisplayAffinity(bar, WDA_EXCLUDEFROMCAPTURE);
 

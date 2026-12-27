@@ -186,7 +186,7 @@ pub fn run(r: RECT, mouse: POINT) -> Result<Option<(Image, End)>> {
         let class = w!("jabjor.Scroll");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
         let p = hint_place(r, overlay::monitor_at(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }));
-        let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("jabjor"), WS_POPUP, p.x, p.y, HINT_W, HINT_H, None, None, None, None)?;
+        let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("JabJor"), WS_POPUP, p.x, p.y, HINT_W, HINT_H, None, None, None, None)?;
         win::round_window(h);
         // Hiding it from captures is only needed on top of the area.
         if p.y < r.bottom && p.y + HINT_H > r.top {

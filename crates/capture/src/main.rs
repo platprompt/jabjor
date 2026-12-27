@@ -8,7 +8,7 @@ mod stitch;
 
 use overlay::Mode;
 use scroll::End;
-use jab_core::{image::Image, lang::{self, tr}, log, settings::Settings, store, win, APP_NAME, CLASS_CAPTURE, CLASS_RECORDER, COPYDATA_RECORD, MSG_REC_STOP, MSG_TRIGGER};
+use jab_core::{image::Image, lang::{self, tr}, log, settings::Settings, store, win, TITLE, CLASS_CAPTURE, CLASS_RECORDER, COPYDATA_RECORD, MSG_REC_STOP, MSG_TRIGGER};
 use std::{cell::RefCell, path::Path, process::{Child, Command}, };
 use windows::{
     core::*,
@@ -87,7 +87,7 @@ fn tray(h: HWND, what: NOTIFY_ICON_MESSAGE) {
     n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     n.uCallbackMessage = MSG_TRAY;
     n.hIcon = app(|a| a.icon);
-    put_text(&mut n.szTip, tr("jabjor is ready", "jabjor พร้อมแคป"));
+    put_text(&mut n.szTip, tr("JabJor is ready", "JabJor พร้อมแคป"));
     unsafe {
         let _ = Shell_NotifyIconW(what, &n);
     }
@@ -427,6 +427,8 @@ fn show_menu(h: HWND) {
             a.settings = Settings::load();
             a.settings.clone()
         });
+        add(menu, Trigger::Library as usize, tr("Open editor", "เปิด Editor"), false);
+        line(menu);
         for (n, t) in keys::ACTIONS.into_iter().enumerate() {
             let after = if t == Trigger::Delayed { format!(" ({} {})", s.delay_seconds, tr("seconds", "วินาที")) } else { String::new() };
             // The window in use is the menu itself by now, so that one is only a shortcut.
@@ -435,7 +437,6 @@ fn show_menu(h: HWND) {
             }
         }
         line(menu);
-        add(menu, Trigger::Library as usize, tr("Open library", "เปิดคลังภาพ"), false);
         add(menu, Trigger::Folder as usize, tr("Open picture folder", "เปิดโฟลเดอร์ภาพ"), false);
         line(menu);
         for (n, (name, get)) in FLAGS.iter().enumerate() {
@@ -541,10 +542,11 @@ fn main() -> Result<()> {
     unsafe {
         let _one = CreateMutexW(None, true, w!("Local\\jabjor.Capture"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            // Already running: a second launch means "capture now".
-            let class = win::wide(CLASS_CAPTURE);
-            if let Ok(h) = FindWindowW(PCWSTR(class.as_ptr()), None) {
-                let _ = PostMessageW(Some(h), MSG_TRIGGER, WPARAM(Trigger::Region as usize), LPARAM(0));
+            // Already running: whoever opens it again wants its window. Started from here, the editor may come to the front.
+            if !std::env::args().any(|a| a == "--background") {
+                if let Err(e) = open_in_editor(None) {
+                    log::write(&format!("editor did not start: {e}"));
+                }
             }
             return Ok(());
         }
@@ -563,14 +565,14 @@ fn main() -> Result<()> {
         let class = win::wide(CLASS_CAPTURE);
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: PCWSTR(class.as_ptr()), ..Default::default() });
-        let name = win::wide(APP_NAME);
+        let name = win::wide(TITLE);
         let h = CreateWindowExW(
             WS_EX_TOOLWINDOW, PCWSTR(class.as_ptr()), PCWSTR(name.as_ptr()), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None,
         )?;
         lang::reload();
         tray(h, NIM_ADD);
         if !std::env::args().any(|a| a == "--background") {
-            balloon(h, tr("jabjor is running", "jabjor เปิดอยู่แล้ว"), &jab_core::keys::hint(&app(|a| a.settings.clone())));
+            balloon(h, tr("JabJor is running", "JabJor เปิดอยู่แล้ว"), &jab_core::keys::hint(&app(|a| a.settings.clone())));
         }
         hook::start(h);
         let raw = h.0 as isize;

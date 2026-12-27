@@ -148,15 +148,15 @@ unsafe fn draw(dc: HDC, s: &State, l: Look, dpi: i32) {
     mark(dc, z(SIDE), z(34), z(60), l.ground);
 
     let (title, sub) = match s.page {
-        Page::Ask if removing() => (tr("Remove jabjor?", "ถอน jabjor ออกไหม"), format!("{} {VERSION}", tr("Version", "เวอร์ชัน"))),
-        Page::Ask => ("jabjor", match &s.old {
+        Page::Ask if removing() => (tr("Remove JabJor?", "ถอน JabJor ออกไหม"), format!("{} {VERSION}", tr("Version", "เวอร์ชัน"))),
+        Page::Ask => ("JabJor", match &s.old {
             Some(v) if v != VERSION => format!("{} {v}, {} {VERSION}", tr("Installed", "ที่มีอยู่"), tr("new", "ใหม่")),
             _ => format!("{} {VERSION}", tr("Version", "เวอร์ชัน")),
         }),
         Page::Work if removing() => (tr("Removing", "กำลังถอน"), String::new()),
         Page::Work => (tr("Installing", "กำลังติดตั้ง"), String::new()),
-        Page::Done if removing() => (tr("jabjor is removed", "ถอน jabjor แล้ว"), String::new()),
-        Page::Done => (tr("jabjor is ready", "jabjor พร้อมใช้แล้ว"), format!("{} {VERSION}", tr("Version", "เวอร์ชัน"))),
+        Page::Done if removing() => (tr("JabJor is removed", "ถอน JabJor แล้ว"), String::new()),
+        Page::Done => (tr("JabJor is ready", "JabJor พร้อมใช้แล้ว"), format!("{} {VERSION}", tr("Version", "เวอร์ชัน"))),
         Page::Failed(_) if removing() => (tr("Not removed", "ถอนไม่สำเร็จ"), String::new()),
         Page::Failed(_) => (tr("Not installed", "ติดตั้งไม่สำเร็จ"), String::new()),
     };
@@ -182,7 +182,7 @@ unsafe fn draw(dc: HDC, s: &State, l: Look, dpi: i32) {
             let w = track.right - track.left;
             let at = track.left + (w + w / 3) * (s.tick % 60) / 60 - w / 3;
             win::fill(dc, RECT { left: at.max(track.left), right: (at + w / 3).min(track.right), ..track }, l.ink);
-            say(168, &["", tr("Finishing anything jabjor has open", "กำลังปิดงานที่ jabjor เปิดค้างอยู่")]);
+            say(168, &["", tr("Finishing anything JabJor has open", "กำลังปิดงานที่ JabJor เปิดค้างอยู่")]);
         }
         Page::Done if removing() => say(136, &[tr("Your pictures and videos are still in the picture folder.", "ภาพและวิดีโอยังอยู่ในโฟลเดอร์ภาพเหมือนเดิม")]),
         Page::Done => say(136, &[
@@ -194,7 +194,7 @@ unsafe fn draw(dc: HDC, s: &State, l: Look, dpi: i32) {
             tr("Choose another one, then try again.", "เลือกโฟลเดอร์อื่น แล้วลองอีกครั้ง"),
         ]),
         Page::Failed(Fault::Running) => say(136, &[
-            tr("A jabjor program is still running.", "ยังมีโปรแกรมของ jabjor เปิดอยู่"),
+            tr("A JabJor program is still running.", "ยังมีโปรแกรมของ JabJor เปิดอยู่"),
             tr("Quit it from the icon beside the clock, then try again.", "ปิดจากไอคอนข้างนาฬิกา แล้วลองอีกครั้ง"),
         ]),
         Page::Failed(Fault::Other) => say(136, &[
@@ -463,7 +463,7 @@ unsafe fn show(plan: Plan) -> Result<()> {
     let mut r = RECT { left: 0, top: 0, right: z(SIZE.0), bottom: z(SIZE.1) };
     AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), dpi)?;
     let (w, t, k) = (r.right - r.left, r.bottom - r.top, mi.rcWork);
-    let name = win::wide(if removing() { tr("Remove jabjor", "ถอน jabjor") } else { tr("jabjor Setup", "ติดตั้ง jabjor") });
+    let name = win::wide(if removing() { tr("Remove JabJor", "ถอน JabJor") } else { tr("JabJor Setup", "ติดตั้ง JabJor") });
     let h = CreateWindowExW(
         WINDOW_EX_STYLE(0), CLASS, PCWSTR(name.as_ptr()), style,
         k.left + (k.right - k.left - w) / 2, k.top + (k.bottom - k.top - t) / 2, w, t, None, None, Some(inst), None,

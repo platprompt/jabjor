@@ -155,7 +155,7 @@ unsafe fn draw(dc: HDC, l: &Look) -> Vec<(RECT, Hit)> {
         Note::Removed => tr("Key removed", "เอาปุ่มออกแล้ว").into(),
         Note::Reset => tr("Back to the default keys", "กลับเป็นปุ่มเริ่มต้นแล้ว").into(),
         Note::None if !on => tr("Shortcuts are off", "ปิดปุ่มลัดอยู่").into(),
-        Note::None if (0..COUNT).any(|n| l.claimed[n] && keys[n].is_set()) => tr("When another program uses the same key, jabjor gets it first", "ถ้าปุ่มซ้ำกับโปรแกรมอื่น jabjor จะได้ปุ่มก่อน").into(),
+        Note::None if (0..COUNT).any(|n| l.claimed[n] && keys[n].is_set()) => tr("When another program uses the same key, JabJor gets it first", "ถ้าปุ่มซ้ำกับโปรแกรมอื่น JabJor จะได้ปุ่มก่อน").into(),
         Note::None => String::new(),
     };
     win::text(dc, small, &note, RECT { left: PAD, top: FOOT + 6, right: W - PAD, bottom: FOOT + 34 }, if l.note == Note::None && l.learning.is_none() { win::SOFT } else { win::WHITE }, DT_LEFT | DT_END_ELLIPSIS);
@@ -332,7 +332,7 @@ pub fn open(main: HWND) -> Result<()> {
         let m = crate::overlay::monitor_at(p);
         let look = Look { settings, claimed, learning: None, held: 0, note: Note::None, hover: None };
         STATE.with(|s| *s.borrow_mut() = Some(State { main, look, hots: vec![] }));
-        let title = win::wide(tr("jabjor keyboard shortcuts", "ปุ่มลัดของ jabjor"));
+        let title = win::wide(tr("JabJor keyboard shortcuts", "ปุ่มลัดของ JabJor"));
         let h = CreateWindowExW(WS_EX_APPWINDOW, class, PCWSTR(title.as_ptr()), WS_POPUP, (m.left + m.right - W) / 2, (m.top + m.bottom - H) / 2, W, H, None, None, None, None)?;
         win::round_window(h);
         let _ = ShowWindow(h, SW_SHOW);

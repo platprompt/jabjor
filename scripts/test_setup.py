@@ -14,7 +14,8 @@ def reg(key, name):
 if reg(KEY, "InstallLocation") or reg(RUN, "jabjor"): sys.exit("jabjor is installed here; this test would remove it")
 for c in ("Capture", "Editor", "Recorder", "Setup"):
     if u.FindWindowW("jabjor." + c, None): sys.exit("jabjor is already running")
-LINK = pathlib.Path(os.environ["APPDATA"], "Microsoft/Windows/Start Menu/Programs/jabjor.lnk")
+MENU = pathlib.Path(os.environ["APPDATA"], "Microsoft/Windows/Start Menu/Programs")
+def links(): return sorted(x.name for x in MENU.glob("*.lnk") if x.name.lower().startswith("jabjor"))
 top = pathlib.Path(tempfile.mkdtemp(prefix="jab-setup-")); p = home(top / "home"); d = top / "โฟลเดอร์ ทดสอบ" / "jabjor"
 look = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 def quiet(*a): return subprocess.run([str(SETUP), "/quiet", *a], timeout=60).returncode
@@ -32,14 +33,15 @@ def picture(h, name):
     if look: look.mkdir(exist_ok=True); shot(h, look / name)
 try:
     t = time.time(); check("quiet install", quiet(f"/dir={d}", "/startup=1") == 0, f"{time.time() - t:.1f} s"); check("all files are there", names() == ALL, names())
-    check("in the Windows app list", reg(KEY, "DisplayName") == "jabjor" and reg(KEY, "DisplayVersion") and reg(KEY, "InstallLocation") == str(d), (reg(KEY, "DisplayVersion"), reg(KEY, "EstimatedSize")))
-    check("Start menu", LINK.exists()); check("starts with Windows", reg(RUN, "jabjor") == f'"{d / "jabjor.exe"}" --background')
+    check("in the Windows app list", reg(KEY, "DisplayName") == "JabJor" and reg(KEY, "DisplayVersion") and reg(KEY, "InstallLocation") == str(d), (reg(KEY, "DisplayVersion"), reg(KEY, "EstimatedSize")))
+    check("Start menu, with the editor by itself", links() == ["JabJor Editor.lnk", "JabJor.lnk"], links()); check("starts with Windows", reg(RUN, "jabjor") == f'"{d / "jabjor.exe"}" --background')
     check("nothing is started by a first quiet install", not u.FindWindowW("jabjor.Capture", None))
+    (MENU / "JabJor.lnk").rename(MENU / "jabjor.lnk")  # as versions before 0.4 wrote it
     # Update while the tray program and the editor are open.
     a = subprocess.Popen([str(d / "jabjor.exe"), "--background"]); e = subprocess.Popen([str(d / "jabjor-editor.exe")])
     find("jabjor.Capture"); find("jabjor.Editor", 10); time.sleep(0.5)
     check("update closes what is open", quiet() == 0 and a.poll() is not None and e.poll() is not None)
-    check("jabjor is running again", find("jabjor.Capture", 5)); check("same folder, same choices", names() == ALL and reg(RUN, "jabjor"))
+    check("jabjor is running again", find("jabjor.Capture", 5)); check("the old spelling is gone", links() == ["JabJor Editor.lnk", "JabJor.lnk"], links()); check("same folder, same choices", names() == ALL and reg(RUN, "jabjor"))
     # Update in the middle of a recording.
     h = find("jabjor.Capture"); post(h, TRIGGER, 5); o = find("jabjor.Overlay", 5); time.sleep(2.5); post(o, 0x100, 0x0D); r = find("jabjor.Recorder", 8); wait(lambda: (p / "log.txt").exists() and "started" in (p / "log.txt").read_text(encoding="utf-8")); time.sleep(3)
     check("update during a recording works", r and quiet() == 0 and find("jabjor.Capture", 5)); v = pictures(p, "mp4")
@@ -50,7 +52,7 @@ try:
     # A file that is not jabjor's stays.
     (d / "mine.txt").write_text("x"); subprocess.run([str(d / "jabjor-uninstall.exe"), "/quiet"])
     check("removing closes jabjor and keeps other files", wait(lambda: names() == ["mine.txt"]) and wait(lambda: not reg(KEY, "DisplayName")), names())
-    check("shortcut and startup are gone", not LINK.exists() and not reg(RUN, "jabjor")); check("settings are kept", (p / "settings.json").exists())
+    check("shortcut and startup are gone", not links() and not reg(RUN, "jabjor")); check("settings are kept", (p / "settings.json").exists())
     (d / "mine.txt").unlink(); d.rmdir()
     # The same through the window.
     s = subprocess.Popen([str(SETUP), f"/dir={d}"]); h = find("jabjor.Setup"); time.sleep(0.5); picture(h, "ask.png")

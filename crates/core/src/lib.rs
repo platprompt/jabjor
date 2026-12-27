@@ -8,7 +8,9 @@ pub mod settings;
 pub mod store;
 pub mod win;
 
+/// The name of folders and registry values. What people read is `TITLE`.
 pub const APP_NAME: &str = "jabjor";
+pub const TITLE: &str = "JabJor";
 /// Window classes other processes look up to talk to a running instance.
 pub const CLASS_CAPTURE: &str = "jabjor.Capture";
 pub const CLASS_EDITOR: &str = "jabjor.Editor";

@@ -344,8 +344,8 @@ impl App {
         // Top
         let y = 10.0 * s;
         ui.mark(r(8.0 * s, 6.0 * s, 40.0 * s, 40.0 * s), t.text);
-        ui.text(r(56.0 * s, 0.0, 80.0 * s, TOP * s - 2.0), "jabjor", 17.0, true, t.text, Align::Left);
-        let x = 56.0 * s + ui.width("jabjor", 17.0, true) + 14.0 * s;
+        ui.text(r(56.0 * s, 0.0, 80.0 * s, TOP * s - 2.0), "JabJor", 17.0, true, t.text, Align::Left);
+        let x = 56.0 * s + ui.width("JabJor", 17.0, true) + 14.0 * s;
         let x = ui.button(x, y, tr("New capture", "แคปใหม่"), Act::NewCapture, true, false);
         if open {
             let x = ui.vline(x, y + 4.0 * s, 24.0 * s) + 4.0 * s;
