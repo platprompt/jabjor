@@ -17,5 +17,5 @@ for n, (what, wait) in enumerate([("before it starts", None), ("as it starts", 0
     if box: app.kill()
     v = pictures(p, "mp4"); d = 0
     if len(v) > n: d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(v[-1])], capture_output=True, text=True).stdout.strip() or 0)
-    good = not box and len(v) == n + 1 and 0.2 < d < 1.5; ok &= good; print("PASS" if good else "FAIL", "stopped", what, f"{d:.2f} s", "error message" if box else "", [x.name for x in v[-1:]])
+    good = not box and len(v) == n + 1 and 0.2 < d < 1.5 + first_picture(log); ok &= good; print("PASS" if good else "FAIL", "stopped", what, f"{d:.2f} s", "error message" if box else "", [x.name for x in v[-1:]])
 print(log.read_text(encoding="utf-8")); shutil.rmtree(p, ignore_errors=True); sys.exit(not ok)

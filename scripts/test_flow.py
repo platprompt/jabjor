@@ -43,7 +43,7 @@ try:
     key(0x2C, (0x10,)); v = wait_new(p, 1, "mp4", 10); v = [x for x in v if x.name.startswith("jabjor_")] or (time.sleep(1), pictures(p, "mp4"))[1]
     check("the same key stops it", gone("jabjor.Recorder", 8) and v)
     i = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-count_frames", "-of", "json", str(pictures(p, "mp4")[0])], capture_output=True, text=True).stdout)["streams"][0]
-    check("recording begins almost at once", float(i["duration"]) > 4.8, f"{float(i['duration']):.1f} s of about 6")
+    check("recording begins almost at once", float(i["duration"]) > 5.5, f"{float(i['duration']):.1f} s of about 6")
     check("whole monitor at a steady 30 fps", abs(int(i["nb_read_frames"]) / float(i["duration"]) - 30) < 0.5, (i["width"], i["height"], i["duration"]))
     print("capture memory", memory(app.pid))
 finally:

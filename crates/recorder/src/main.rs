@@ -61,8 +61,10 @@ struct State {
     result: Arc<Mutex<Option<Result<()>>>>,
     /// Hands the worker its job. Dropping it unused ends the worker.
     start: Option<Sender<(Job, PathBuf, PathBuf)>>,
-    /// Unfinished file and final name, once recording has begun.
+    /// Unfinished file and final name, once the worker has its job.
     files: Option<(PathBuf, PathBuf)>,
+    /// Recording has begun, any countdown is over.
+    going: bool,
     /// The chosen area on the desktop.
     area: RECT,
     /// Microphone and computer sound.
@@ -88,7 +90,7 @@ struct State {
 impl State {
     fn new(cfg: Settings, ctl: Arc<Control>, start: Option<Sender<(Job, PathBuf, PathBuf)>>) -> State {
         State {
-            ctl, cfg, stopping: false, result: Default::default(), start, files: None, area: RECT::default(), sound: vec![],
+            ctl, cfg, stopping: false, result: Default::default(), start, files: None, going: false, area: RECT::default(), sound: vec![],
             epoch: Arc::new(i64::MAX.into()), end: Default::default(), camera: None, devices: None, found: Default::default(),
             panel: HWND::default(), hots: vec![], hover: None, sliding: None, levels: [0.0; 2], count: 0, counter: HWND::default(),
             note: None, free: u64::MAX, ticks: 0, ended: None,
@@ -284,7 +286,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             return LRESULT(1);
         }
         // Nothing recorded yet: the user cancelled, so leave without a trace.
-        MSG_REC_STOP | WM_CLOSE | WM_ENDSESSION | WM_TIMER if s.files.is_none() => {
+        MSG_REC_STOP | WM_CLOSE | WM_ENDSESSION | WM_TIMER if !s.going => {
+            s.ctl.discard.store(true, Relaxed);
+            s.ctl.stop.store(true, Relaxed);
             let _ = DestroyWindow(h);
         }
         WM_TIMER => {}
@@ -535,6 +539,10 @@ unsafe fn count_down(bar: HWND, s: &mut State) {
     if s.count == 0 {
         return record_now(bar, s);
     }
+    // Get the video file and the screen ready while the numbers run.
+    if !hand_over(bar, s) {
+        return;
+    }
     let class = w!("jabjor.RecordCount");
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(count_proc), lpszClassName: class, ..Default::default() });
     let a = s.area;
@@ -625,15 +633,9 @@ unsafe fn begin(bar: HWND, s: &mut State, want: RECT) {
     record_now(bar, s);
 }
 
-/// Show the controls around the chosen area and set the worker going.
-unsafe fn record_now(bar: HWND, s: &mut State) {
-    let _ = KillTimer(Some(bar), TIMER_COUNT);
-    for h in [s.panel, s.counter] {
-        if !h.is_invalid() {
-            let _ = DestroyWindow(h);
-        }
-    }
-    (s.panel, s.counter) = (HWND::default(), HWND::default());
+/// Give the worker its job. It waits for `epoch` before it keeps anything.
+unsafe fn hand_over(bar: HWND, s: &mut State) -> bool {
+    let Some(start) = s.start.take() else { return true };
     let r = s.area;
     let monitor = MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -645,13 +647,44 @@ unsafe fn record_now(bar: HWND, s: &mut State) {
             log::write(&format!("no place for the video: {e}"));
             message(None, tr("Could not create the video file. Check the drive's free space and the picture folder", "สร้างไฟล์วิดีโอไม่ได้ เช็คพื้นที่ว่างของไดรฟ์และโฟลเดอร์ภาพ"), MB_OK | MB_ICONERROR);
             let _ = DestroyWindow(bar);
-            return;
+            return false;
         }
     };
     // Hidden from the library until complete.
     let temp = last.with_file_name(format!("rec-{}", last.file_name().unwrap_or_default().to_string_lossy()));
+    let job = Job {
+        monitor: monitor.0 as isize,
+        rect: RECT { left: r.left - m.left, top: r.top - m.top, right: r.right - m.left, bottom: r.bottom - m.top },
+        fps: s.cfg.record_fps.clamp(5, 60),
+        cursor: s.cfg.record_cursor,
+        tracks: s.sound.iter().map(|k| k.track.clone()).collect(),
+        epoch: s.epoch.clone(),
+    };
+    let _ = start.send((job, temp.clone(), last.clone()));
+    s.files = Some((temp, last));
+    true
+}
+
+/// Recording begins this moment: say so, and show the controls around the chosen area.
+unsafe fn record_now(bar: HWND, s: &mut State) {
+    let _ = KillTimer(Some(bar), TIMER_COUNT);
+    for h in [s.panel, s.counter] {
+        if !h.is_invalid() {
+            let _ = DestroyWindow(h);
+        }
+    }
+    (s.panel, s.counter) = (HWND::default(), HWND::default());
+    if !hand_over(bar, s) {
+        return;
+    }
+    // Sound counts from here even if the first picture takes longer.
+    s.epoch.store(video::now(), Relaxed);
+    s.going = true;
 
     // Below the area when there is room, otherwise inside it at the bottom.
+    let r = s.area;
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let _ = GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut mi);
     let work = mi.rcWork;
     let x = ((r.left + r.right - BAR_W) / 2).clamp(work.left, (work.right - BAR_W).max(work.left));
     let tall = BAR_H + NOTE_H;
@@ -667,19 +700,6 @@ unsafe fn record_now(bar: HWND, s: &mut State) {
     if s.cfg.record_clicks {
         clicks::start(r, s.ctl.clone(), s.end.clone());
     }
-
-    let job = Job {
-        monitor: monitor.0 as isize,
-        rect: RECT { left: r.left - m.left, top: r.top - m.top, right: r.right - m.left, bottom: r.bottom - m.top },
-        fps: s.cfg.record_fps.clamp(5, 60),
-        cursor: s.cfg.record_cursor,
-        tracks: s.sound.iter().map(|k| k.track.clone()).collect(),
-        epoch: s.epoch.clone(),
-    };
-    if let Some(start) = s.start.take() {
-        let _ = start.send((job, temp.clone(), last.clone()));
-    }
-    s.files = Some((temp, last));
 }
 
 const EDGE: PCWSTR = w!("jabjor.Edge");
@@ -722,7 +742,7 @@ fn main() -> Result<()> {
             let work = || -> Option<Result<()>> {
                 let ready = prepare();
                 let (job, temp, last) = jobs.recv().ok()?;
-                Some(ready.and_then(|r| record(&r, &job, &ctl, &temp)).and_then(|_| {
+                Some(ready.and_then(|r| record(r, &job, &ctl, &temp)).and_then(|_| {
                     if ctl.discard.load(Relaxed) {
                         return Ok(());
                     }

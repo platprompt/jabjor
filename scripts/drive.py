@@ -51,6 +51,18 @@ def home(path, **settings):
     (p / "settings.json").write_text(json.dumps(s), encoding="utf-8")
     os.environ["JABJOR_HOME"] = str(p)
     return p
+class RATE(C.Structure): _fields_ = [("flags", W.DWORD), ("rate", W.DWORD)]
+k.CreateJobObjectW.restype = W.HANDLE; k.SetInformationJobObject.argtypes = [W.HANDLE, C.c_int, C.c_void_p, W.DWORD]; k.AssignProcessToJobObject.argtypes = [W.HANDLE, W.HANDLE]
+def hold(app, percent):
+    """Give one program at most this much of the PC, as on a busy one but without loading it. Returns a function that lets go."""
+    job = k.CreateJobObjectW(None, None)
+    def rate(flags, n): r = RATE(flags, n); assert k.SetInformationJobObject(job, 15, C.byref(r), 8), k.GetLastError()
+    rate(5, int(percent * 100)); assert k.AssignProcessToJobObject(job, W.HANDLE(int(app._handle)))
+    return lambda: rate(0, 0)
+def first_picture(log):
+    """Seconds between the start of the newest recording and its first picture, from the log."""
+    import re
+    return int(re.findall(r"first picture after (\d+) ms", log.read_text(encoding="utf-8"))[-1]) / 1000
 def start(exe, *args): return subprocess.Popen([str(BIN / exe), *map(str, args)])
 def pictures(p, ext="png"): return sorted((p / "pics").rglob("*." + ext))
 def wait_new(p, n, ext="png", wait=5.0):
