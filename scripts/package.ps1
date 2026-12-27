@@ -20,15 +20,16 @@ New-Item -ItemType Directory -Force dist, dist\payload, dist\release | Out-Null
 Remove-Item dist\*.exe, dist\payload\*, dist\release\*
 Copy-Item "$built\jabjor.exe", "$built\jabjor-editor.exe", "$built\jabjor-recorder.exe" dist
 
-# Licences of the libraries that are part of the programs.
+# The licence of jabjor, then those of the libraries that are part of the programs.
 $text = foreach ($p in $meta.packages | Where-Object source | Sort-Object name, version) {
     "== $($p.name) $($p.version) ($($p.license))"; ''
     Get-ChildItem (Split-Path $p.manifest_path) -File |
         Where-Object { $_.Name -match '^(licen[sc]e|copying)' -and $_.Name -notmatch 'apache' } |
         ForEach-Object { Get-Content $_.FullName -Encoding UTF8; '' }
 }
+$own = Get-Content LICENSE -Encoding UTF8
 $head = 'jabjor is built with these libraries. JPEG writing is based in part on the work of the Independent JPEG Group.', ''
-[IO.File]::WriteAllLines("$PWD\dist\licenses.txt", [string[]]($head + $text))
+[IO.File]::WriteAllLines("$PWD\dist\licenses.txt", [string[]](@('== jabjor', '') + $own + '' + $head + $text))
 
 # Built without a payload the setup program is the uninstaller; built again with one, it installs.
 Copy-Item dist\*.exe, dist\licenses.txt dist\payload

@@ -131,6 +131,10 @@ The interface uses LINE Seed Sans TH when it is installed, otherwise Leelawadee 
 Text recognition, cutting out the middle of a picture, drawing on the screen while recording, a separate sound track for each source. Notifications from other programs are recorded if they appear in the area, so turn on Do not disturb in Windows first.
 A sidebar that stays in place while the page scrolls repeats down a long picture.
 
+## License
+
+jabjor is free, at home and at work. You may copy it, change it and share it. You may not sell it, or sell something that is mostly jabjor. The full terms are in [LICENSE](LICENSE): MIT with the Commons Clause. That makes the source available, but not open source in the strict sense.
+
 ## ภาษาไทย
 
 โปรแกรมแคปจอ แคปหน้าเว็บยาว แก้ภาพ และอัดวิดีโอสำหรับ Windows
@@ -140,5 +144,6 @@ A sidebar that stays in place while the page scrolls repeats down a long picture
 **ตั้งปุ่มลัด** คลิกขวาที่ไอคอนข้างนาฬิกา เลือก **Keyboard shortcuts** คลิกปุ่มที่จะเปลี่ยน แล้วกดปุ่มใหม่บนแป้นพิมพ์ บันทึกให้ทันที
 **ดูดสี** กด C ตอนแคป หรือกด I ใน Editor แล้วคลิกที่ภาพ
 ถ้า Windows ขึ้นหน้าต่างสีน้ำเงิน ให้กด **More info** แล้วกด **Run anyway** เพราะไฟล์ยังไม่มีใบรับรองแบบเสียเงิน
+**ใช้ฟรี** ทั้งส่วนตัวและในที่ทำงาน คัดลอก แก้ และแจกต่อได้ แต่ห้ามนำไปขาย เงื่อนไขเต็มอยู่ใน [LICENSE](LICENSE)
 เปลี่ยนเมนูเป็นไทยได้ที่ไอคอนข้างนาฬิกา คลิกขวา เลือก **Language** แล้วเลือก **ไทย**
 ไฟล์ต้นฉบับในคลังภาพยังเห็นส่วนที่เบลอไว้ เวลาส่งให้คนอื่นให้ใช้ปุ่มคัดลอกหรือบันทึก
