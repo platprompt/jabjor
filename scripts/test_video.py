@@ -24,17 +24,16 @@ def cuts(): time.sleep(0.15); return [[round(x / 1e7, 1) for x in c] for c in js
 def press(vk): post(h, 0x100, vk); time.sleep(0.05)
 u.FindWindowExW.restype = W.HWND; u.FindWindowExW.argtypes = [W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR]
 def screen(name):
-    """What is on the video's part of the screen, taken from the screen because the video is drawn by the graphics card."""
-    q = W.RECT(); s = u.FindWindowExW(h, None, "jabjor.Screen", None); u.GetWindowRect(s, C.byref(q)); f = out / name
-    ff("-f", "gdigrab", "-offset_x", q.left, "-offset_y", q.top, "-video_size", f"{(q.right-q.left)//2*2}x{(q.bottom-q.top)//2*2}", "-i", "desktop", "-frames:v", 1, f)
-    b = ff("-i", f, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-").stdout; return tuple(b)
+    """What the video's part of the window shows, taken from the window itself, so another window in front does not matter."""
+    q, o = W.RECT(), W.POINT(0, 0); s = u.FindWindowExW(h, None, "jabjor.Screen", None); u.GetWindowRect(s, C.byref(q)); u.ClientToScreen(h, C.byref(o)); f = out / name; shot(h, f)
+    b = ff("-i", f, "-vf", f"crop={q.right-q.left}:{q.bottom-q.top}:{q.left-o.x}:{q.top-o.y},scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-").stdout; return tuple(b)
 def near(c, w): return len(c) == 3 and max(abs(a - b) for a, b in zip(c, w)) < 60
 def ends(files, n, wait=20):
     e = time.time() + wait
     while len(files()) < n and time.time() < e: time.sleep(0.05)
     return files()
 try:
-    u.SetForegroundWindow(h); time.sleep(1.8); shot(h, out / "video.png")
+    front(h, 700 * S, 26 * S); time.sleep(1.8); shot(h, out / "video.png")
     s = u.FindWindowExW(h, None, "jabjor.Screen", None); check("the player is there", s and u.IsWindowVisible(s))
     c = screen("screen0.png"); check("shows the first picture", near(c, (255, 0, 0)), c)
     click(h, *at(5)); time.sleep(0.6); c = screen("screen1.png"); check("a click on the film strip goes there", near(c, (0, 0, 255)), c)
@@ -64,7 +63,7 @@ try:
     check("MP4 without the cut", code[1] == 0 and abs(float(probe(short)[0]["duration"]) - 8) < 0.05)
     # The Save button and its dialog, for both kinds. Real key presses go to the dialog, which is in front.
     def save(gif):
-        name = str(out / ("saved.gif" if gif else "saved.mp4")); pathlib.Path(name).unlink(missing_ok=True); other = pathlib.Path(name).with_suffix(".mp4" if gif else ".gif"); other.unlink(missing_ok=True); u.SetForegroundWindow(h); click(h, int(r.right - 100 * S), int(26 * S))
+        name = str(out / ("saved.gif" if gif else "saved.mp4")); pathlib.Path(name).unlink(missing_ok=True); other = pathlib.Path(name).with_suffix(".mp4" if gif else ".gif"); other.unlink(missing_ok=True); front(h, 700 * S, 26 * S); click(h, int(r.right - 100 * S), int(26 * S))
         e = time.time() + 6; g = None
         while not g and time.time() < e: g = u.FindWindowW("#32770", "Save video as"); time.sleep(0.1)
         time.sleep(0.8); boxes = []; kids = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(lambda x, _: boxes.append(x) or True); u.EnumChildWindows(W.HWND(g), kids, 0)

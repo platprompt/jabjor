@@ -26,13 +26,12 @@ def tap(x, y): u.SendMessageW(win, 0x201, 1, xy(x, y)); time.sleep(0.1)
 def choose(row, vk, *mods):
     tap(400, 84 + 54 * row + 23)
     # Keys must never land in another program's window.
-    if not until(lambda: u.GetForegroundWindow() == win): raise SystemExit("the shortcut window lost the keyboard; stopped")
+    if not until(lambda: u.GetForegroundWindow() == win, 2) and not front(win, 200, 432): raise SystemExit("the shortcut window lost the keyboard; stopped")
     key(vk, mods); time.sleep(0.25)
 app, h = run()
 try:
     r = W.RECT(); post(h, TRIGGER, 10); win = find("jabjor.Keys"); check("window opens", win)
-    if not until(lambda: u.GetForegroundWindow() == win, 1.5):
-        old = W.POINT(); u.GetCursorPos(C.byref(old)); u.GetWindowRect(win, C.byref(r)); u.SetCursorPos(r.left + 200, r.top + 432); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); until(lambda: u.GetForegroundWindow() == win); u.SetCursorPos(old.x, old.y)
+    until(lambda: u.GetForegroundWindow() == win, 1.5); front(win, 200, 432)
     if out: shot(win, out / "keys.png")
     choose(0, F9, CTRL, SHIFT); check("new key is saved at once", saved("area", "Ctrl+Shift+F9"))
     if out: shot(win, out / "keys-saved.png")

@@ -38,6 +38,18 @@ def real_click(x, y):
     vx, vy, vw, vh = (u.GetSystemMetrics(n) for n in (76, 77, 78, 79))
     ax, ay = ((x - vx) * 65536 + 32768) // vw, ((y - vy) * 65536 + 32768) // vh
     u.SendInput(3, (MOUSE * 3)(*(MOUSE(0, 0, ax, ay, 0, f | 0xC000, 0, None) for f in (1, 3, 5))), C.sizeof(MOUSE))
+def front(h, x, y, wait=5):
+    """Put a window in front the way a person does, with a click at a harmless place in it. Some programs set Windows to refuse any other way.
+    Nothing is clicked unless this window is really the one at that place."""
+    if u.GetForegroundWindow() == h: return True
+    on_top = u.GetWindowLongW(h, -20) & 8; p, old = W.POINT(int(x), int(y)), W.POINT(); u.ClientToScreen(h, C.byref(p)); u.GetCursorPos(C.byref(old))
+    u.SetWindowPos(h, W.HWND(-1), 0, 0, 0, 0, 0x13); time.sleep(0.15)
+    u.WindowFromPoint.argtypes = [W.POINT]; u.WindowFromPoint.restype = W.HWND; u.GetAncestor.restype = W.HWND
+    if u.GetAncestor(W.HWND(u.WindowFromPoint(p)), 2) == h: real_click(p.x, p.y)
+    end = time.time() + wait
+    while u.GetForegroundWindow() != h and time.time() < end: time.sleep(0.03)
+    if not on_top: u.SetWindowPos(h, W.HWND(-2), 0, 0, 0, 0, 0x13)
+    u.SetCursorPos(old.x, old.y); return u.GetForegroundWindow() == h
 class PMC(C.Structure):
     _fields_ = [("cb", W.DWORD), ("pf", W.DWORD)] + [(n, C.c_size_t) for n in
         ("peak_ws", "ws", "a", "b", "c", "d", "pagefile", "peak_pagefile", "private")]
