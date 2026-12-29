@@ -242,7 +242,7 @@ impl Gfx {
                         rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(r), radiusX: k, radiusY: k }, &brush);
                         if editing != Some(i.id) {
                             brush.SetColor(&color(ink_on(i.color)));
-                            let l = self.layout(&i.text, i.font, true, r.w - PAD * 2.0)?;
+                            let l = self.layout(&i.text, i.font, true, (r.w - PAD * 2.0).max(i.font))?;
                             l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                             let mut m = DWRITE_TEXT_METRICS::default();
                             l.GetMetrics(&mut m)?;

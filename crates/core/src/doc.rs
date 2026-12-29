@@ -61,6 +61,10 @@ pub struct Item {
     pub text: String,
 }
 
+/// How small and large letters and numbers can be pulled.
+pub const FONT_MIN: f32 = 8.0;
+pub const FONT_MAX: f32 = 400.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grip {
     Body,
@@ -69,6 +73,11 @@ pub enum Grip {
     /// Corners b.x/a.y and a.x/b.y of a box.
     C,
     D,
+    /// One side of a box: the one at a.x, a.y, b.x or b.y.
+    Ax,
+    Ay,
+    Bx,
+    By,
     Tip,
 }
 
@@ -86,16 +95,29 @@ impl Item {
     pub fn step_radius(&self) -> f32 {
         self.font * 0.85
     }
+    /// What it covers. A step marker has only a middle and a size.
+    pub fn bounds(&self) -> Rc {
+        if self.kind == Kind::Step { Rc::of(self.a, self.a).grow(self.step_radius()) } else { self.rect() }
+    }
     pub fn grips(&self) -> Vec<(Grip, Pt)> {
         match self.kind {
             Kind::Arrow | Kind::Line => vec![(Grip::A, self.a), (Grip::B, self.b)],
-            Kind::Step | Kind::Text => vec![],
+            Kind::Step | Kind::Text => {
+                let r = self.bounds();
+                let (a, b) = (pt(r.x, r.y), pt(r.x + r.w, r.y + r.h));
+                vec![(Grip::A, a), (Grip::B, b), (Grip::C, pt(b.x, a.y)), (Grip::D, pt(a.x, b.y))]
+            }
             _ => {
+                let m = self.rect().center();
                 let mut g = vec![
                     (Grip::A, self.a),
                     (Grip::B, self.b),
                     (Grip::C, pt(self.b.x, self.a.y)),
                     (Grip::D, pt(self.a.x, self.b.y)),
+                    (Grip::Ax, pt(self.a.x, m.y)),
+                    (Grip::Ay, pt(m.x, self.a.y)),
+                    (Grip::Bx, pt(self.b.x, m.y)),
+                    (Grip::By, pt(m.x, self.b.y)),
                 ];
                 if self.kind == Kind::Callout {
                     g.insert(0, (Grip::Tip, self.tip));
@@ -119,7 +141,7 @@ impl Item {
                 };
                 norm(edge) <= 1.0 && norm(-edge) >= 1.0
             }
-            Kind::Callout => self.rect().has(p) || dist_to_segment(p, self.rect().center(), self.tip) <= edge,
+            Kind::Callout => self.rect().grow(tol).has(p) || dist_to_segment(p, self.rect().center(), self.tip) <= edge,
             _ => self.rect().grow(tol).has(p),
         }
     }
@@ -135,8 +157,43 @@ impl Item {
             Grip::B => self.b = to,
             Grip::C => (self.b.x, self.a.y) = (to.x, to.y),
             Grip::D => (self.a.x, self.b.y) = (to.x, to.y),
+            Grip::Ax => self.a.x = to.x,
+            Grip::Ay => self.a.y = to.y,
+            Grip::Bx => self.b.x = to.x,
+            Grip::By => self.b.y = to.y,
             Grip::Tip => self.tip = to,
             Grip::Body => {}
+        }
+    }
+    /// Move one grip by a distance. Taking hold a little beside it must not make it jump.
+    pub fn pull(&mut self, g: Grip, dx: f32, dy: f32) {
+        if g == Grip::Body {
+            return self.shift(dx, dy);
+        }
+        let Some((_, p)) = self.grips().into_iter().find(|k| k.0 == g) else { return };
+        if !matches!(self.kind, Kind::Step | Kind::Text) {
+            return self.drag(g, pt(p.x + dx, p.y + dy));
+        }
+        // Letters and numbers grow evenly: a number from its middle, a text from the corner across.
+        let still = if self.kind == Kind::Step { self.a } else { self.across(g) };
+        let (x, y) = (p.x - still.x, p.y - still.y);
+        let by = 1.0 + (dx * x + dy * y) / (x * x + y * y).max(1.0);
+        let font = (self.font * by).clamp(FONT_MIN, FONT_MAX);
+        let by = font / self.font;
+        self.font = font;
+        if self.kind == Kind::Text {
+            for q in [&mut self.a, &mut self.b] {
+                *q = pt(still.x + (q.x - still.x) * by, still.y + (q.y - still.y) * by);
+            }
+        }
+    }
+    /// The corner across from one.
+    pub fn across(&self, g: Grip) -> Pt {
+        match g {
+            Grip::A => self.b,
+            Grip::B => self.a,
+            Grip::C => pt(self.a.x, self.b.y),
+            _ => pt(self.b.x, self.a.y),
         }
     }
     /// Too small to be intentional: the user clicked instead of dragging.
@@ -184,6 +241,11 @@ impl Doc {
     /// Topmost item under the point.
     pub fn pick(&self, p: Pt, tol: f32) -> Option<u32> {
         self.items.iter().rev().find(|i| i.hit(p, tol)).map(|i| i.id)
+    }
+    /// The item a click means: the one under the point, or else a frame or ring around it.
+    pub fn pick_around(&self, p: Pt, tol: f32) -> Option<u32> {
+        let hollow = |i: &&Item| matches!(i.kind, Kind::Rect | Kind::Ellipse) && i.rect().has(p);
+        self.pick(p, tol).or_else(|| self.items.iter().rev().find(hollow).map(|i| i.id))
     }
     pub fn view(&self, w: u32, h: u32) -> Rc {
         self.crop.unwrap_or(Rc { x: 0.0, y: 0.0, w: w as f32, h: h as f32 })

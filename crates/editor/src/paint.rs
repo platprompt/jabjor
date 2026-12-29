@@ -465,7 +465,8 @@ impl App {
                 _ => tr("Drag to draw", "ลากเพื่อวาด"),
             }
             .into(),
-            (_, Some(_)) => tr("Drag to move, Delete to remove", "ลากเพื่อย้าย กด Delete เพื่อลบ").into(),
+            (_, Some(Kind::Rect | Kind::Ellipse)) => tr("Drag a white square to resize, the line to move, Delete to remove", "ลากจุดขาวเพื่อปรับขนาด ลากเส้นเพื่อย้าย กด Delete เพื่อลบ").into(),
+            (_, Some(_)) => tr("Drag a white square to resize, elsewhere to move, Delete to remove", "ลากจุดขาวเพื่อปรับขนาด ลากที่อื่นเพื่อย้าย กด Delete เพื่อลบ").into(),
             _ => tr("Click a drawing to edit it, Ctrl and wheel to zoom", "คลิกชิ้นที่วาดไว้เพื่อแก้ Ctrl กับล้อเมาส์เพื่อซูม").into(),
         };
         let tx = a.x + a.w + 8.0 * s;
@@ -636,12 +637,12 @@ impl App {
                 }
             } else if let Some(i) = self.sel.and_then(|i| self.doc.get(i)).filter(|_| self.editing.is_none()) {
                 if !matches!(i.kind, Kind::Arrow | Kind::Line) {
-                    let q = if i.kind == Kind::Step { Rc::of(i.a, i.a).grow(i.step_radius()) } else { i.rect() };
+                    let q = i.bounds();
                     let (p, q) = (self.to_screen(pt(q.x, q.y)), self.to_screen(pt(q.x + q.w, q.y + q.h)));
                     outline(Rc::of(p, q).grow(4.0 * s));
                 }
-                for (_, p) in i.grips() {
-                    knob(self.to_screen(p));
+                for (_, p) in self.grips(i) {
+                    knob(p);
                 }
             }
             self.draw_toast(rt, t)?;

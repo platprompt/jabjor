@@ -478,8 +478,8 @@ impl App {
             }
             Kind::Callout => {
                 let r = i.rect();
-                let (_, h) = self.gfx.measure(&i.text, i.font, true, r.w - PAD * 2.0);
-                (pt(r.x, r.y), pt(r.x + r.w, r.y + r.h.max(h + PAD)))
+                let (_, h) = self.gfx.measure(&i.text, i.font, true, (r.w - PAD * 2.0).max(i.font));
+                (pt(r.x, r.y), pt(r.x + r.w.max(i.font + PAD * 2.0), r.y + r.h.max(h + PAD)))
             }
             _ => return,
         };
@@ -725,13 +725,51 @@ impl App {
         self.hots.iter().rposition(|h| h.0.has(p))
     }
 
-    fn grip_at(&self, p: Pt) -> Option<Grip> {
-        let i = self.doc.get(self.sel?)?;
-        let near = |q: Pt| {
-            let q = self.to_screen(q);
-            (q.x - p.x).hypot(q.y - p.y) <= 9.0 * self.s
+    /// Where an item can be pulled, in window pixels. Short sides get no grip of their own: the corners do.
+    pub fn grips(&self, i: &Item) -> Vec<(Grip, Pt)> {
+        let (r, z) = (i.rect(), self.scale());
+        let room = |d: f32| d * z >= 44.0 * self.s;
+        i.grips()
+            .into_iter()
+            .filter(|g| match g.0 {
+                Grip::Ax | Grip::Bx => room(r.h),
+                Grip::Ay | Grip::By => room(r.w),
+                _ => true,
+            })
+            .map(|g| (g.0, self.to_screen(g.1)))
+            .collect()
+    }
+
+    /// The drawing that a press here takes hold of, and by what. None: the press draws something new.
+    pub fn hold_at(&self, p: Pt) -> Option<(u32, Grip)> {
+        if self.tool == Tool::Crop || self.img.is_none() || self.clip.is_some() {
+            return None;
+        }
+        let (q, z) = (self.to_img(p), self.scale());
+        // Window pixels across. Lines are taken by their ends however flat they are.
+        let across = |i: &Item| if matches!(i.kind, Kind::Arrow | Kind::Line) { f32::MAX } else { i.bounds().w.min(i.bounds().h) * z };
+        let grip = |i: &Item| {
+            let near = (across(i) / 3.0).clamp(4.0 * self.s, 9.0 * self.s);
+            self.grips(i).into_iter().find(|g| (g.1.x - p.x).hypot(g.1.y - p.y) <= near).map(|g| (i.id, g.0))
         };
-        i.grips().into_iter().find(|g| near(g.1)).map(|g| g.0)
+        let tol = 6.0 * self.s / z;
+        if let Some(i) = self.sel.and_then(|i| self.doc.get(i)) {
+            if let Some(g) = grip(i) {
+                return Some(g);
+            }
+            if i.hit(q, tol) {
+                return Some((i.id, Grip::Body));
+            }
+        }
+        // Not selected: the pointer takes anything. A drawing tool takes only its own kind, so an arrow can still start
+        // on a frame, and a filled area only by its edge, so another one can start inside it.
+        let mine = |i: &&Item| match self.tool {
+            Tool::Draw(k) if k != i.kind => false,
+            Tool::Draw(Kind::Highlight | Kind::Blur) => !i.rect().grow(-tol).has(q),
+            _ => true,
+        };
+        let i = self.doc.items.iter().rev().filter(mine).find(|i| i.hit(q, tol))?;
+        grip(i).or(Some((i.id, Grip::Body)))
     }
 
     pub fn press(&mut self, p: Pt, pan: bool) {
@@ -768,22 +806,15 @@ impl App {
             };
             return;
         }
-        if let (Some(id), Some(grip)) = (self.sel, self.grip_at(p)) {
+        // What is drawn already can be moved and resized without switching tools first.
+        if let Some((id, grip)) = self.hold_at(p) {
+            self.sel = Some(id);
             self.drag = Drag::Item { id, grip, last: q, before: self.doc.clone() };
             return;
         }
-        // The selected item can be moved without switching tools first.
-        let on_selected = self.sel.and_then(|i| self.doc.get(i)).filter(|i| i.hit(q, tol)).map(|i| i.id);
-        let k = match self.tool {
-            Tool::Draw(k) if on_selected.is_none() => k,
-            _ => {
-                self.sel = on_selected.or_else(|| self.doc.pick(q, tol));
-                match self.sel {
-                    Some(id) => self.drag = Drag::Item { id, grip: Grip::Body, last: q, before: self.doc.clone() },
-                    None => self.start_pan(p),
-                }
-                return;
-            }
+        let Tool::Draw(k) = self.tool else {
+            self.sel = self.doc.pick_around(q, tol);
+            return self.start_pan(p);
         };
         let (id, before, (color, width, font)) = (self.doc.next_id(), self.doc.clone(), self.style(k));
         self.doc.items.push(Item { id, kind: k, a: q, b: q, tip: q, color, width, font, text: String::new() });
@@ -849,8 +880,18 @@ impl App {
             Drag::Item { id, grip, last, .. } => {
                 let (dx, dy) = (q.x - last.x, q.y - last.y);
                 *last = q;
-                if let Some(i) = self.doc.get_mut(*id) {
-                    if *grip == Grip::Body { i.shift(dx, dy) } else { i.drag(*grip, q) }
+                let (id, grip) = (*id, *grip);
+                if let Some(i) = self.doc.get_mut(id) {
+                    let still = i.across(grip);
+                    i.pull(grip, dx, dy);
+                    if i.kind == Kind::Text && grip != Grip::Body {
+                        // Letters do not grow quite evenly. Measured anew, the corner across stays where it was.
+                        self.fit_text(id, false);
+                        if let Some(i) = self.doc.get_mut(id) {
+                            let now = i.across(grip);
+                            i.shift(still.x - now.x, still.y - now.y);
+                        }
+                    }
                 }
             }
             Drag::New { id, start, .. } => {
@@ -902,7 +943,13 @@ impl App {
             c.hold = None;
         }
         match std::mem::replace(&mut self.drag, Drag::None) {
-            Drag::Item { before, .. } => self.changed(before),
+            Drag::Item { id, grip, before, .. } => {
+                // A box pulled too small for its words grows back around them.
+                if grip != Grip::Body && self.doc.get(id).is_some_and(|i| i.kind == Kind::Callout) {
+                    self.fit_text(id, false);
+                }
+                self.changed(before);
+            }
             Drag::New { id, start, before } => {
                 let Some(i) = self.doc.get_mut(id) else { return };
                 if i.kind == Kind::Callout {
@@ -913,8 +960,9 @@ impl App {
                     }
                     self.later.push(Later::EditText { id, before, new: true });
                 } else if i.is_trivial() {
+                    // A click, not a drag: it means the drawing there, if there is one.
                     self.doc = before;
-                    self.sel = None;
+                    self.sel = self.doc.pick_around(start, 6.0 * self.s / self.scale());
                 } else {
                     self.changed(before);
                 }
@@ -1032,7 +1080,7 @@ mod tests {
         a.set_tool(Tool::Draw(Kind::Rect));
         drag(&mut a, pt(50.0, 50.0), pt(150.0, 120.0));
         assert_eq!(a.doc.items.len(), 1);
-        drag(&mut a, pt(50.0, 80.0), pt(70.0, 80.0));
+        drag(&mut a, pt(50.0, 105.0), pt(70.0, 105.0));
         assert_eq!(a.doc.items.len(), 1, "dragging the selected frame moves it");
         assert!((a.doc.items[0].a.x - 70.0).abs() < 1.0);
         a.act(Act::Undo);
@@ -1041,6 +1089,100 @@ mod tests {
         assert!(a.doc.items.is_empty());
         a.act(Act::Redo);
         assert_eq!(a.doc.items.len(), 1);
+    }
+
+    #[test]
+    fn a_frame_is_resized_with_its_own_tool_also_when_not_selected() {
+        let mut a = app();
+        a.set_tool(Tool::Draw(Kind::Rect));
+        drag(&mut a, pt(100.0, 100.0), pt(300.0, 200.0));
+        let at = |a: &App| { let r = a.doc.items[0].rect(); [r.x, r.y, r.x + r.w, r.y + r.h].map(|n| n.round() as i32) };
+        for (from, to, want) in [
+            (pt(300.0, 200.0), pt(340.0, 240.0), [100, 100, 340, 240]),
+            (pt(340.0, 170.0), pt(320.0, 170.0), [100, 100, 320, 240]),
+            (pt(210.0, 100.0), pt(210.0, 80.0), [100, 80, 320, 240]),
+            (pt(140.0, 240.0), pt(150.0, 250.0), [110, 90, 330, 250]),
+        ] {
+            a.set_tool(Tool::Draw(Kind::Rect));
+            assert_eq!(a.sel, None);
+            drag(&mut a, from, to);
+            assert_eq!((a.doc.items.len(), at(&a)), (1, want));
+        }
+        // Holding a corner a little beside it, without moving, changes nothing.
+        let before = a.doc.clone();
+        drag(&mut a, pt(333.0, 252.0), pt(333.0, 252.0));
+        assert_eq!(a.doc, before);
+        // Past the opposite side it turns over.
+        drag(&mut a, pt(330.0, 170.0), pt(60.0, 170.0));
+        assert_eq!(at(&a), [60, 90, 110, 250]);
+    }
+
+    #[test]
+    fn every_kind_can_be_resized_and_moved() {
+        for k in [Kind::Arrow, Kind::Line, Kind::Rect, Kind::Ellipse, Kind::Highlight, Kind::Blur, Kind::Step, Kind::Text, Kind::Callout] {
+            let mut a = app();
+            let (font, text) = (30.0, if matches!(k, Kind::Text | Kind::Callout) { "Check ตรวจ" } else { "" });
+            a.doc.items.push(Item { id: 1, kind: k, a: pt(200.0, 150.0), b: pt(400.0, 260.0), tip: pt(100.0, 350.0), color: 0, width: 5.0, font, text: text.into() });
+            a.fit_text(1, false);
+            for tool in [Tool::Draw(k), Tool::Select] {
+                let start = a.doc.clone();
+                let i = start.items[0].clone();
+                let knob = |g: Grip| i.grips().into_iter().find(|x| x.0 == g).unwrap().1;
+                a.set_tool(tool);
+                // The corners of round ones are beside them, and show once it is chosen.
+                a.sel = matches!(k, Kind::Step | Kind::Ellipse).then_some(1);
+                let b = knob(Grip::B);
+                drag(&mut a, b, pt(b.x + 30.0, b.y + 20.0));
+                let (was, now) = (i.bounds(), a.doc.items[0].bounds());
+                assert_eq!(a.doc.items.len(), 1, "{k:?}: resizing draws nothing new");
+                assert!(now.w > was.w + 10.0 && now.h > was.h + 3.0, "{k:?} {was:?} {now:?}");
+                if k != Kind::Step {
+                    assert!((now.x - was.x).abs() < 0.1 && (now.y - was.y).abs() < 0.1, "{k:?}: the corner across stays");
+                }
+                a.act(Act::Undo);
+                assert_eq!(a.doc, start, "{k:?}: one step of undo");
+                a.set_tool(tool);
+                // The line of a hollow one, or the middle.
+                let r = i.bounds();
+                let hold = if matches!(k, Kind::Rect | Kind::Highlight | Kind::Blur) { pt(r.x + r.w * 0.25, r.y) } else if k == Kind::Ellipse { pt(r.x + r.w * 0.853, r.y + r.h * 0.146) } else { r.center() };
+                drag(&mut a, hold, pt(hold.x + 25.0, hold.y + 15.0));
+                let now = a.doc.items[0].bounds();
+                assert!((now.x - r.x - 25.0).abs() < 0.5 && (now.y - r.y - 15.0).abs() < 0.5 && (now.w - r.w).abs() < 0.5, "{k:?} moves: {r:?} {now:?}");
+                a.act(Act::Undo);
+            }
+        }
+    }
+
+    #[test]
+    fn a_callout_pulled_too_small_keeps_its_words_inside() {
+        let mut a = app();
+        a.doc.items.push(Item { id: 1, kind: Kind::Callout, a: pt(200.0, 150.0), b: pt(400.0, 260.0), tip: pt(100.0, 350.0), color: 0, width: 5.0, font: 22.0, text: "Check the total first".into() });
+        a.set_tool(Tool::Select);
+        drag(&mut a, pt(400.0, 260.0), pt(205.0, 155.0));
+        let r = a.doc.items[0].rect();
+        let (w, h) = a.gfx.measure("Check the total first", 22.0, true, r.w - PAD * 2.0);
+        assert!(r.w >= 22.0 && r.h >= h && w > 0.0, "{r:?}");
+    }
+
+    #[test]
+    fn drawing_over_another_drawing_still_works() {
+        let mut a = app();
+        a.set_tool(Tool::Draw(Kind::Rect));
+        drag(&mut a, pt(100.0, 100.0), pt(300.0, 200.0));
+        drag(&mut a, pt(150.0, 130.0), pt(220.0, 180.0));
+        assert_eq!(a.doc.items.len(), 2, "a frame inside a frame");
+        a.set_tool(Tool::Draw(Kind::Arrow));
+        drag(&mut a, pt(300.0, 170.0), pt(400.0, 300.0));
+        assert_eq!(a.doc.items.len(), 3, "an arrow that starts on a frame");
+        a.set_tool(Tool::Draw(Kind::Blur));
+        drag(&mut a, pt(320.0, 40.0), pt(500.0, 140.0));
+        a.set_tool(Tool::Draw(Kind::Blur));
+        drag(&mut a, pt(380.0, 90.0), pt(560.0, 190.0));
+        assert_eq!(a.doc.items.len(), 5, "a blur that starts inside another");
+        // A click takes what is there, a frame also from its inside.
+        let empty = pt(110.0, 190.0);
+        drag(&mut a, empty, empty);
+        assert_eq!((a.sel, a.doc.items.len()), (Some(1), 5));
     }
 
     #[test]

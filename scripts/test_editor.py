@@ -35,12 +35,28 @@ try:
     off = max(abs(i["b"][k] - w[n]) for i, w in zip(items, want) for n, k in enumerate("xy"))
     off = max([off] + [max(abs(i["a"]["x"] - 1080), abs(i["a"]["y"] - 80 - 70*n)) for n, i in enumerate(items[6:])])
     check("each lands where the mouse was released", off < 2.5, f"largest miss {off:.1f} px")
+    # The frame drawn first is long since let go; its own tool takes it again, by a corner, a side or the line.
+    tool("R"); mouse_drag(h, at(380, 220), at(400, 250)); tool("R"); mouse_drag(h, at(60, 155), at(40, 155)); tool("R"); mouse_drag(h, at(120, 250), at(130, 260))
+    items = doc()["items"]; f = items[1]; got = [f["a"]["x"], f["a"]["y"], f["b"]["x"], f["b"]["y"]]
+    check("a frame drawn earlier is resized and moved", len(items) == 9 and max(abs(n - w) for n, w in zip(got, (50, 70, 410, 260))) < 4, (len(items), [round(n) for n in got]))
+    shot(h, out / "editor-resize.png")
     tool("T"); click(h, *at(560, 380)); check("typing box appears", typed("ที่นี่ น้ำใจ ปู่ย่า"))
     shot(h, out / "editor-typing.png"); click(h, *at(1200, 690)); time.sleep(0.1)
     tool("C"); mouse_drag(h, at(700, 640), at(960, 520)); typed("กดปุ่มนี้เพื่อเริ่ม"); click(h, *at(1200, 690)); time.sleep(0.1)
     items = doc()["items"]; texts = [i["text"] for i in items if i["text"]]
     check("Thai text is kept exactly", texts == ["ที่นี่ น้ำใจ ปู่ย่า", "กดปุ่มนี้เพื่อเริ่ม"], texts)
     shot(h, out / "editor.png")
+    # Every kind, each with its own tool after another one was in hand: pull a corner, see it grow, take it back.
+    grew = []
+    for c, kind in zip("ARELHBNTC", ("Arrow", "Rect", "Ellipse", "Line", "Highlight", "Blur", "Step", "Text", "Callout")):
+        i = next(i for i in doc()["items"] if i["kind"] == kind); (ax, ay), (bx, by) = ((i[k]["x"], i[k]["y"]) for k in "ab"); tool(c)
+        if kind == "Step": k = i["font"] * 0.85; click(h, *at(ax, ay)); bx, by = ax + k, ay + k
+        if kind == "Ellipse": click(h, *at(ax, (ay + by) / 2))
+        mouse_drag(h, at(bx, by), at(bx + 40, by + 24)); now = doc()["items"]; j = next(j for j in now if j["id"] == i["id"])
+        if kind in ("Highlight", "Text", "Step"): shot(h, out / f"editor-resize-{kind}.png")
+        if len(now) == len(items) and (j["font"] > i["font"] + 5 if kind in ("Step", "Text") else j["b"]["x"] > bx + 30): grew.append(kind)
+        post(h, 0x100, 0x1B); time.sleep(0.02)
+    check("every kind can be resized", len(grew) == 9, grew)
     tool("X"); time.sleep(0.05); shot(h, out / "editor-crop.png")
     mouse_drag(h, at(30, 30), at(1180, 700)); post(h, 0x100, 0x0D)
     c = doc().get("crop"); check("crop applies", c and abs(c["w"] - 1150) < 4 and abs(c["h"] - 670) < 4, c)

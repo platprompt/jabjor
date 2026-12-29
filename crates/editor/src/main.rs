@@ -368,7 +368,7 @@ fn fit_edit(h: HWND) {
         let (z, i) = (a.scale(), a.doc.get(id)?.clone());
         let r = i.rect();
         Some(if i.kind == Kind::Callout {
-            let need = a.gfx.measure(&probe, i.font, true, r.w - PAD * 2.0).1;
+            let need = a.gfx.measure(&probe, i.font, true, (r.w - PAD * 2.0).max(i.font)).1;
             if need + PAD > r.h {
                 a.doc.get_mut(id)?.b = pt(r.x + r.w, r.y + need + PAD);
                 a.doc.get_mut(id)?.a = pt(r.x, r.y);
@@ -520,6 +520,25 @@ fn bring_forward(h: HWND) {
     }
 }
 
+/// The pointer over a drawing that a press would take hold of: which way it resizes, or that it moves.
+fn hold_cursor(a: &App, p: Pt) -> Option<PCWSTR> {
+    let (id, grip) = match &a.drag {
+        Drag::Item { id, grip, .. } => (*id, *grip),
+        Drag::None if a.canvas().has(p) => a.hold_at(p)?,
+        _ => return None,
+    };
+    let i = a.doc.get(id)?;
+    let falling = i.kind == Kind::Step || (i.b.x - i.a.x) * (i.b.y - i.a.y) >= 0.0;
+    Some(match grip {
+        _ if matches!(i.kind, Kind::Arrow | Kind::Line) => IDC_SIZEALL,
+        Grip::Body | Grip::Tip => IDC_SIZEALL,
+        Grip::A | Grip::B => if falling { IDC_SIZENWSE } else { IDC_SIZENESW },
+        Grip::C | Grip::D => if falling { IDC_SIZENESW } else { IDC_SIZENWSE },
+        Grip::Ax | Grip::Bx => IDC_SIZEWE,
+        Grip::Ay | Grip::By => IDC_SIZENS,
+    })
+}
+
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_PAINT => {
@@ -630,6 +649,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         }
                         _ if a.picking && a.canvas().has(p) => IDC_CROSS,
                         _ if a.space || matches!(a.drag, Drag::Pan { .. }) => IDC_SIZEALL,
+                        _ if hold_cursor(a, p).is_some() => hold_cursor(a, p).unwrap_or(IDC_ARROW),
                         Tool::Select => IDC_ARROW,
                         Tool::Draw(Kind::Text) if a.canvas().has(p) => IDC_IBEAM,
                         _ if a.canvas().has(p) && a.img.is_some() => IDC_CROSS,
