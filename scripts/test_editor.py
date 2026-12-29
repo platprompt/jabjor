@@ -57,6 +57,19 @@ try:
         if len(now) == len(items) and (j["font"] > i["font"] + 5 if kind in ("Step", "Text") else j["b"]["x"] > bx + 30): grew.append(kind)
         post(h, 0x100, 0x1B); time.sleep(0.02)
     check("every kind can be resized", len(grew) == 9, grew)
+    # The pointer tells what a drag will do. This needs the real mouse, on this window.
+    class CURSOR(C.Structure): _fields_ = [("cb", W.DWORD), ("flags", W.DWORD), ("h", C.c_void_p), ("at", W.POINT)]
+    u.LoadCursorW.restype = C.c_void_p; u.LoadCursorW.argtypes = [C.c_void_p, C.c_void_p]; u.WindowFromPoint.argtypes = [W.POINT]; u.WindowFromPoint.restype = W.HWND
+    f = next(i for i in doc()["items"] if i["kind"] == "Rect"); (ax, ay), (bx, by) = ((f[k]["x"], f[k]["y"]) for k in "ab"); tool("R"); old = W.POINT(); u.GetCursorPos(C.byref(old)); wrong = []; seen = 0
+    u.SetWindowPos(h, W.HWND(-1), 0, 0, 0, 0, 0x13)
+    for name, place, want in (("corner", (bx, by), 32642), ("other corner", (bx, ay), 32643), ("side", (bx, (ay + by) / 2), 32644), ("top", ((ax + bx) / 2, ay), 32645), ("line", (ax + (bx - ax) / 4, ay), 32646), ("inside", (ax + 60, ay + 50), 32515)):
+        q = W.POINT(*at(*place)); u.ClientToScreen(h, C.byref(q)); u.SetCursorPos(q.x + 3, q.y); u.SetCursorPos(q.x, q.y); time.sleep(0.15); now = W.POINT(); u.GetCursorPos(C.byref(now))
+        if u.WindowFromPoint(q) != h or (now.x, now.y) != (q.x, q.y): continue
+        i = CURSOR(cb=C.sizeof(CURSOR)); u.GetCursorInfo(C.byref(i)); seen += 1
+        if i.h != u.LoadCursorW(None, want): wrong.append(name)
+    u.SetWindowPos(h, W.HWND(-2), 0, 0, 0, 0, 0x13); u.SetCursorPos(old.x, old.y)
+    if seen == 6: check("the pointer shows what a drag will do", not wrong, wrong)
+    else: print("SKIP pointer: the mouse was in use, or this is not the screen in front")
     tool("X"); time.sleep(0.05); shot(h, out / "editor-crop.png")
     mouse_drag(h, at(30, 30), at(1180, 700)); post(h, 0x100, 0x0D)
     c = doc().get("crop"); check("crop applies", c and abs(c["w"] - 1150) < 4 and abs(c["h"] - 670) < 4, c)
