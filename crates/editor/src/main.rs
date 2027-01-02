@@ -522,6 +522,19 @@ fn bring_forward(h: HWND) {
 
 /// The pointer over a drawing that a press would take hold of: which way it resizes, or that it moves.
 fn hold_cursor(a: &App, p: Pt) -> Option<PCWSTR> {
+    let edge = match &a.drag {
+        Drag::Edge { grip, .. } => Some(*grip),
+        Drag::None if a.hold_at(p).is_none() => a.edge_at(p),
+        _ => None,
+    };
+    if let Some(g) = edge {
+        return Some(match g {
+            Grip::A | Grip::B => IDC_SIZENWSE,
+            Grip::C | Grip::D => IDC_SIZENESW,
+            Grip::Ax | Grip::Bx => IDC_SIZEWE,
+            _ => IDC_SIZENS,
+        });
+    }
     let (id, grip) = match &a.drag {
         Drag::Item { id, grip, .. } => (*id, *grip),
         Drag::None if a.canvas().has(p) => a.hold_at(p)?,

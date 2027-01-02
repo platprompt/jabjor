@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 from PIL import Image, ImageChops
 u.WindowFromPoint.argtypes = [W.POINT]; u.WindowFromPoint.restype = u.GetAncestor.restype = W.HWND; u.GetAncestor.argtypes = [W.HWND, W.UINT]
 out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
-W0, H0 = 1100, 820
+W0, H0 = 1000, 820
 words = "กาแฟ คั่วกลาง ดอยช้าง ส่งฟรี Roast fresh every week order before noon คำสั่งซื้อ ที่อยู่ จัดส่ง".split()
 para = lambda n: " ".join(words[(n * 7 + k * (n % 5 + 1)) % len(words)] for k in range(30 + n % 23))
 body = "".join(f"<h2>{n}. {words[n % len(words)]}</h2><p>{para(n)}</p>" + (f"<div class=b style='background:hsl({n*47%360} 60% 55%)'></div>" if n % 4 == 0 else "") + ("<div class=gap></div>" if n % 9 == 5 else "") for n in range(1, 41))
@@ -45,16 +45,16 @@ def watch():
     g.DeleteDC(mem); g.DeleteObject(bmp); u.ReleaseDC(None, dc); return looks, blinks
 try:
     with sync_playwright() as pw:
-        br = pw.chromium.launch(headless=False, args=["--window-position=60,40", f"--window-size={W0},{H0}"])
+        br = pw.chromium.launch(headless=False, args=[f"--window-position={AX + 40},{AY + 40}", f"--window-size={W0},{H0}"])
         pg = br.new_context(no_viewport=True).new_page(); n = 0
         def show(name):
             pg.goto("about:blank"); pg.set_content(pages[name]); pg.wait_for_timeout(400)
             b = u.FindWindowW("Chrome_WidgetWin_1", pg.title() + " - Chromium") or u.FindWindowW("Chrome_WidgetWin_1", pg.title() + " - Google Chrome for Testing")
             assert b, "test browser window not found"
             for k in range(40):
-                u.SetWindowPos(b, W.HWND(-1), 0, 0, 0, 0, 0x43); time.sleep(0.05)
-                if u.GetAncestor(u.WindowFromPoint(W.POINT(560, 440)), 2) == b: return b
-            q = u.WindowFromPoint(W.POINT(560, 440)); c = C.create_unicode_buffer(80); u.GetClassNameW(u.GetAncestor(q, 2), c, 80); r = W.RECT(); u.GetWindowRect(b, C.byref(r))
+                awake(); u.SetWindowPos(b, W.HWND(-1), 0, 0, 0, 0, 0x43); time.sleep(0.05)
+                if u.GetAncestor(u.WindowFromPoint(W.POINT(AX + 560, AY + 440)), 2) == b: return b
+            q = u.WindowFromPoint(W.POINT(AX + 560, AY + 440)); c = C.create_unicode_buffer(80); u.GetClassNameW(u.GetAncestor(q, 2), c, 80); r = W.RECT(); u.GetWindowRect(b, C.byref(r))
             sys.exit(f"the test browser window at {r.left, r.top, r.right, r.bottom} is covered by another window: {c.value}")
         for name in [x for x in pages if len(sys.argv) < 3 or x in sys.argv[2]]:
             b = show(name); n += 1; t = time.time(); begin(b); seen = watch(); f = wait_new(p, n, wait=30); took = time.time() - t

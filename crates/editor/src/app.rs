@@ -107,6 +107,8 @@ pub enum Drag {
     CropNew(Pt),
     CropGrip(Grip),
     CropMove(Pt),
+    /// The edge of the picture itself. Until it is let go, the picture stays where it was on screen.
+    Edge { grip: Grip, from: Pt, start: Rc, now: Rc, origin: Pt, scale: f32 },
     /// On the timeline of a video.
     Time,
 }
@@ -173,6 +175,8 @@ pub const LEFT: f32 = 56.0;
 pub fn is_video(p: &Path) -> bool {
     p.extension().is_some_and(|e| ["mp4", "mov", "m4v"].iter().any(|v| e.eq_ignore_ascii_case(v)))
 }
+/// How much room can be added to each side of a picture.
+const ROOM: f32 = 4000.0;
 pub const FOOT: f32 = 32.0;
 /// Below a video: its controls and its film strip.
 pub const TIME: f32 = 124.0;
@@ -365,13 +369,63 @@ impl App {
         let (s, w) = (self.s, self.side());
         Rc { x: self.size.0 - w, y: (TOP + HEAD) * s, w, h: (self.size.1 - (TOP + HEAD + FOOT) * s).max(0.0) }
     }
+    /// The picture as it was taken.
+    pub fn full(&self) -> Rc {
+        self.img.as_ref().map_or(Rc::default(), |i| Rc { x: 0.0, y: 0.0, w: i.w as f32, h: i.h as f32 })
+    }
     /// Part of the picture on show. While cropping, all of it.
     pub fn view(&self) -> Rc {
-        let Some(i) = &self.img else { return Rc::default() };
-        let full = Rc { x: 0.0, y: 0.0, w: i.w as f32, h: i.h as f32 };
-        if self.tool == Tool::Crop { full } else { self.doc.crop.unwrap_or(full) }
+        let kept = self.doc.crop.unwrap_or(self.full());
+        match &self.drag {
+            Drag::Edge { now, .. } => self.full().with(kept).with(*now),
+            _ if self.tool == Tool::Crop => self.full().with(kept),
+            _ => kept,
+        }
+    }
+    /// Keep this part, or give the picture more room where it goes past it.
+    fn keep(&mut self, r: Rc) {
+        let (x, y) = (r.x.round(), r.y.round());
+        let r = Rc { x, y, w: (r.x + r.w).round() - x, h: (r.y + r.h).round() - y };
+        if r.w > 3.0 && r.h > 3.0 {
+            let before = self.doc.clone();
+            self.doc.crop = (r != self.full()).then_some(r);
+            self.changed(before);
+        }
+    }
+    /// The edge or corner of the picture at this place on screen: the line itself and a little outside it, so drawing can
+    /// still start right at the edge.
+    pub fn edge_at(&self, p: Pt) -> Option<Grip> {
+        if self.tool == Tool::Crop || self.img.is_none() || self.clip.is_some() || self.picking || !self.canvas().has(p) {
+            return None;
+        }
+        let (v, s) = (self.view(), self.s);
+        let (a, b) = (self.to_screen(pt(v.x, v.y)), self.to_screen(pt(v.x + v.w, v.y + v.h)));
+        // How far outside each side, in window pixels.
+        let (l, t, r, d) = (a.x - p.x, a.y - p.y, p.x - b.x, p.y - b.y);
+        let out = 14.0 * s;
+        if l > out || t > out || r > out || d > out {
+            return None;
+        }
+        // Along a side, its last bit belongs to the corner.
+        let (near, end) = (|n: f32| n >= -2.0 * s, |n: f32| n >= -12.0 * s);
+        if !(near(l) || near(t) || near(r) || near(d)) {
+            return None;
+        }
+        Some(match (end(l), end(t), end(r), end(d)) {
+            (true, true, ..) => Grip::A,
+            (_, _, true, true) => Grip::B,
+            (_, true, true, _) => Grip::C,
+            (true, _, _, true) => Grip::D,
+            (true, ..) => Grip::Ax,
+            (_, true, ..) => Grip::Ay,
+            (_, _, true, _) => Grip::Bx,
+            _ => Grip::By,
+        })
     }
     pub fn scale(&self) -> f32 {
+        if let Drag::Edge { scale, .. } = self.drag {
+            return scale;
+        }
         if !self.fit {
             return self.zoom;
         }
@@ -396,6 +450,9 @@ impl App {
     }
     /// Screen position of the picture's own (0,0).
     pub fn origin(&self) -> Pt {
+        if let Drag::Edge { origin, .. } = self.drag {
+            return origin;
+        }
         let (c, v, z) = (self.canvas().center(), self.view(), self.scale());
         let p = if self.long() {
             pt(0.0, self.pan.y + (v.h * z - self.canvas().h) / 2.0 + 24.0 * self.s)
@@ -508,7 +565,13 @@ impl App {
     /// Colour of the picture under a point of the window.
     pub fn color_at(&self, p: Pt) -> Option<u32> {
         let (i, q) = (self.img.as_ref()?, self.to_img(p));
-        if !self.canvas().has(p) || q.x < 0.0 || q.y < 0.0 || q.x >= i.w as f32 || q.y >= i.h as f32 {
+        if !self.canvas().has(p) {
+            return None;
+        }
+        if self.view().has(q) && !self.full().has(q) {
+            return Some(0xFFFFFF); // room added around the picture
+        }
+        if q.x < 0.0 || q.y < 0.0 || q.x >= i.w as f32 || q.y >= i.h as f32 {
             return None;
         }
         let at = (q.y as usize * i.w as usize + q.x as usize) * 4;
@@ -658,16 +721,10 @@ impl App {
                 (self.fit, self.zoom) = (false, 1.0);
             }
             Act::CropApply => {
-                let Some(img) = &self.img else { return };
-                let r = Rc::of(self.crop.0, self.crop.1);
-                let (x, y) = (r.x.round() as i32, r.y.round() as i32);
-                let c = img.clip(x, y, (r.x + r.w).round() as i32 - x, (r.y + r.h).round() as i32 - y);
-                let full = (0, 0, img.w, img.h);
-                if let Some(c) = c.filter(|c| c.2 > 3 && c.3 > 3) {
-                    let before = self.doc.clone();
-                    self.doc.crop = (c != full).then_some(Rc { x: c.0 as f32, y: c.1 as f32, w: c.2 as f32, h: c.3 as f32 });
-                    self.changed(before);
+                if self.img.is_none() {
+                    return;
                 }
+                self.keep(Rc::of(self.crop.0, self.crop.1));
                 self.set_tool(Tool::Select);
                 self.fit_view();
             }
@@ -676,7 +733,7 @@ impl App {
                 self.fit_view();
             }
             Act::CropReset => {
-                let v = self.view();
+                let v = self.full();
                 self.crop = (pt(0.0, 0.0), pt(v.w, v.h));
             }
             Act::DayMenu => self.later.push(Later::DayMenu),
@@ -812,6 +869,12 @@ impl App {
             self.drag = Drag::Item { id, grip, last: q, before: self.doc.clone() };
             return;
         }
+        if let Some(grip) = self.edge_at(p) {
+            let start = self.view();
+            self.sel = None;
+            self.drag = Drag::Edge { grip, from: q, start, now: start, origin: self.origin(), scale: self.scale() };
+            return;
+        }
         let Tool::Draw(k) = self.tool else {
             self.sel = self.doc.pick_around(q, tol);
             return self.start_pan(p);
@@ -856,11 +919,12 @@ impl App {
 
     /// True when the window must be redrawn.
     pub fn motion(&mut self, p: Pt, shift: bool) -> bool {
-        let old = self.hot(self.mouse);
+        let (old, edge) = (self.hot(self.mouse), self.edge_at(self.mouse));
         self.mouse = p;
         let (q, t) = (self.to_img(p), self.time_at(p.x));
+        let (full, snap) = (self.full(), 7.0 * self.s / self.scale());
         match &mut self.drag {
-            Drag::None => return self.picking || old != self.hot(p),
+            Drag::None => return self.picking || old != self.hot(p) || edge != self.edge_at(p),
             Drag::Time => {
                 let x = |t| self.x_of(t);
                 // A shaky click is not a choice.
@@ -908,6 +972,26 @@ impl App {
                     }
                 }
             }
+            Drag::Edge { grip, from, start: r, now, .. } => {
+                let (dx, dy) = (q.x - from.x, q.y - from.y);
+                // The edge the picture was taken with is easy to find again.
+                let to = |n: f32, own: f32| if (n - own).abs() <= snap { own } else { n };
+                let (mut a, mut b) = (pt(r.x, r.y), pt(r.x + r.w, r.y + r.h));
+                if matches!(grip, Grip::A | Grip::D | Grip::Ax) {
+                    a.x = to(a.x + dx, 0.0).min(b.x - 8.0).max(-ROOM);
+                }
+                if matches!(grip, Grip::A | Grip::C | Grip::Ay) {
+                    a.y = to(a.y + dy, 0.0).min(b.y - 8.0).max(-ROOM);
+                }
+                if matches!(grip, Grip::B | Grip::C | Grip::Bx) {
+                    b.x = to(b.x + dx, full.w).max(a.x + 8.0).min(full.w + ROOM);
+                }
+                if matches!(grip, Grip::B | Grip::D | Grip::By) {
+                    b.y = to(b.y + dy, full.h).max(a.y + 8.0).min(full.h + ROOM);
+                }
+                // A click without moving changes nothing.
+                *now = if dx == 0.0 && dy == 0.0 { *r } else { Rc::of(a, b) };
+            }
             Drag::CropNew(s) => {
                 let s = *s;
                 self.crop = (self.inside(s), self.inside(q));
@@ -927,7 +1011,7 @@ impl App {
                 let (dx, dy) = (q.x - last.x, q.y - last.y);
                 *last = q;
                 let (r, v) = (Rc::of(self.crop.0, self.crop.1), self.view());
-                let (x, y) = ((r.x + dx).clamp(0.0, v.w - r.w), (r.y + dy).clamp(0.0, v.h - r.h));
+                let (x, y) = ((r.x + dx).clamp(v.x, (v.x + v.w - r.w).max(v.x)), (r.y + dy).clamp(v.y, (v.y + v.h - r.h).max(v.y)));
                 self.crop = (pt(x, y), pt(x + r.w, y + r.h));
             }
         }
@@ -935,7 +1019,7 @@ impl App {
     }
     fn inside(&self, p: Pt) -> Pt {
         let v = self.view();
-        pt(p.x.clamp(0.0, v.w), p.y.clamp(0.0, v.h))
+        pt(p.x.clamp(v.x, v.x + v.w), p.y.clamp(v.y, v.y + v.h))
     }
 
     pub fn release(&mut self) {
@@ -949,6 +1033,16 @@ impl App {
                     self.fit_text(id, false);
                 }
                 self.changed(before);
+            }
+            Drag::Edge { start, now, origin, .. } if now != start => {
+                self.keep(now);
+                if self.fit {
+                    self.hold_page();
+                } else {
+                    // Zoomed in: what is on screen stays where it is.
+                    let o = self.origin();
+                    self.pan = pt(self.pan.x + origin.x - o.x, self.pan.y + origin.y - o.y);
+                }
             }
             Drag::New { id, start, before } => {
                 let Some(i) = self.doc.get_mut(id) else { return };
@@ -1015,6 +1109,10 @@ impl App {
             return;
         }
         if std::mem::take(&mut self.picking) {
+            return;
+        }
+        if matches!(self.drag, Drag::Edge { .. }) {
+            self.drag = Drag::None;
             return;
         }
         if self.tool == Tool::Crop {
@@ -1232,6 +1330,64 @@ mod tests {
         assert_eq!(a.doc.crop, None);
         a.act(Act::Undo);
         assert_eq!(a.doc.crop, Some(c));
+    }
+
+    #[test]
+    fn the_edges_of_the_picture_cut_it_and_give_it_room() {
+        let mut a = app();
+        let full = a.full();
+        // By how many picture pixels to move an edge, taken in the middle of it or at the corner.
+        let pull = |a: &mut App, grip: Grip, dx: f32, dy: f32| {
+            let v = a.view();
+            let (x, y) = (
+                match grip { Grip::A | Grip::D | Grip::Ax => v.x, Grip::Ay | Grip::By => v.x + v.w / 2.0, _ => v.x + v.w },
+                match grip { Grip::A | Grip::C | Grip::Ay => v.y, Grip::Ax | Grip::Bx => v.y + v.h / 2.0, _ => v.y + v.h },
+            );
+            let p = a.to_screen(pt(x, y));
+            assert_eq!(a.edge_at(p), Some(grip));
+            let z = a.scale();
+            a.press(p, false);
+            a.motion(pt(p.x + dx * z, p.y + dy * z), false);
+            assert!((a.scale() - z).abs() < 1e-6, "the picture holds still under the mouse");
+            a.release();
+            a.view()
+        };
+        let near = |r: Rc, x: f32, y: f32, w: f32, h: f32| (r.x - x).abs() <= 1.0 && (r.y - y).abs() <= 1.0 && (r.w - w).abs() <= 2.0 && (r.h - h).abs() <= 2.0;
+        for tool in [Tool::Select, Tool::Draw(Kind::Arrow)] {
+            a.set_tool(tool);
+            for (grip, dx, dy, want) in [
+                (Grip::Ax, 60.0, 500.0, (60.0, 0.0, full.w - 60.0, full.h)),
+                (Grip::Ay, 500.0, 50.0, (60.0, 50.0, full.w - 60.0, full.h - 50.0)),
+                (Grip::Bx, -70.0, 0.0, (60.0, 50.0, full.w - 130.0, full.h - 50.0)),
+                (Grip::By, 0.0, -40.0, (60.0, 50.0, full.w - 130.0, full.h - 90.0)),
+                (Grip::A, -120.0, -100.0, (-60.0, -50.0, full.w - 10.0, full.h + 10.0)),
+                (Grip::B, 100.0, 90.0, (-60.0, -50.0, full.w + 90.0, full.h + 100.0)),
+                (Grip::C, -90.0, 100.0, (-60.0, 50.0, full.w, full.h)),
+            ] {
+                let got = pull(&mut a, grip, dx, dy);
+                assert!(near(got, want.0, want.1, want.2, want.3), "{tool:?} {grip:?}: {got:?}, expected {want:?}");
+            }
+            assert!(a.doc.items.is_empty(), "nothing is drawn by it");
+            // Back near where it was taken, it is exactly the whole picture again.
+            pull(&mut a, Grip::A, 62.0, -49.0);
+            pull(&mut a, Grip::B, 61.0, -51.0);
+            assert_eq!(a.doc.crop, None);
+            a.act(Act::Undo);
+            assert!(a.doc.crop.is_some());
+            a.act(Act::Redo);
+            // Never pulled inside out, and Esc lets go without a change.
+            let v = pull(&mut a, Grip::Ax, 5000.0, 0.0);
+            assert_eq!((v.w, v.h), (8.0, full.h));
+            a.act(Act::Undo);
+            let p = a.to_screen(pt(full.w, full.h / 2.0));
+            a.press(p, false);
+            a.motion(pt(p.x - 50.0, p.y), false);
+            a.escape();
+            a.release();
+            assert_eq!(a.doc.crop, None);
+            // A little inside the edge, a drawing starts as ever.
+            assert_eq!(a.edge_at(pt(p.x - 8.0, p.y)), None);
+        }
     }
 
     #[test]

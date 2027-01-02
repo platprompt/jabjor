@@ -14,7 +14,7 @@ try:
     time.sleep(0.25)
     if len(sys.argv) > 1:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "gdigrab", "-i", "desktop", "-frames:v", "1", sys.argv[1]])
-    mouse_drag(o, (300 - vx, 200 - vy), (700 - vx, 450 - vy)); f = wait_new(p, 1)
+    mouse_drag(o, (300 - vx, 200 - vy), (700 - vx, 450 - vy)); image(o); f = wait_new(p, 1)
     check("drag saves the region", len(f) == 1 and size(f[0]) == (400, 250), f and size(f[0]))
     check("overlay closes", gone("jabjor.Overlay"))
     time.sleep(0.2); key(0x2C); o = find("jabjor.Overlay", 3); time.sleep(0.1); post(o, 0x100, 0x1B)
@@ -25,7 +25,7 @@ try:
     check("Alt+PrintScreen saves the active window", len(f) == 3, f and size(f[-1]))
     time.sleep(0.2); post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.15); post(o, 0x100, 0x0D); f = wait_new(p, 4)
     check("Enter saves the monitor", len(f) == 4 and size(f[3]) in [(1920, 1080), (1080, 1920)])
-    time.sleep(0.2); post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.15); click(o, 900 - vx, 500 - vy); f = wait_new(p, 5)
+    time.sleep(0.2); post(h, TRIGGER, 1); o = find("jabjor.Overlay", 3); time.sleep(0.15); click(o, 900 - vx, 500 - vy); image(o); f = wait_new(p, 5)
     check("click saves the window under the mouse", len(f) == 5, f and size(f[-1]))
     with Clipboard() as clip:
         if clip.usable:

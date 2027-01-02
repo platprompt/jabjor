@@ -1,6 +1,6 @@
 # JabJor
 
-A small screen capture tool for Windows: pictures, long scrolling pages and video with sound and camera, with an editor for arrows, boxes, text, steps, highlights and blur that also cuts video. Written in Rust, three small programs, no account, no watermark, no time limit, nothing sent anywhere.
+A small screen capture tool for Windows: pictures, long scrolling pages and video with sound and camera, with an editor for arrows, boxes, text, steps, highlights and blur that also crops pictures and cuts video. Written in Rust, three small programs, no account, no watermark, no time limit, nothing sent anywhere.
 
 ![The JabJor editor: a captured shop page with a step number, a box, a highlight, a callout and a blurred phone number](docs/editor.png)
 
@@ -8,9 +8,15 @@ A small screen capture tool for Windows: pictures, long scrolling pages and vide
 
 ### Capture an area, a window or a screen
 
-Press PrintScreen and drag, or click a window. The size, the exact pixel and its colour are shown while you choose.
+Press PrintScreen and point at something: a browser, File Explorer or any other window is outlined by itself, and a click takes it. Turn the mouse wheel for a part of the window, such as only the page in Chrome, or the other way for the whole screen. Or drag any area. The size, the exact pixel and its colour are shown while you choose.
 
-![Choosing an area of a web page, with the rest of the screen dimmed](docs/capture.jpg)
+Then a bar asks what to do with it: **Image**, **Long page** or **Video**. Until you choose, pull a side or a corner to resize the area, drag inside it to move it, or click the size in the bar and type an exact one. **Choose again** starts over. To take the picture at once, right-click the icon and turn off **Menu after choosing an area**.
+
+![The browser window outlined under the mouse, with its size and the magnifier](docs/detect.jpg)
+
+After you choose an area, the bar appears under it:
+
+![An area of a web page is chosen, and the bar below it offers Image, Long page, Video, the size, Choose again and Cancel](docs/capture.jpg)
 
 ### Capture a whole web page
 
@@ -25,6 +31,12 @@ Click the page and it scrolls by itself. You get one picture from top to bottom.
 Choose the microphone, computer sound and camera before you start. A line under each slider shows that sound is coming in.
 
 ![The panel before a recording, over the web page to be recorded](docs/record.jpg)
+
+### Crop the picture by its edges
+
+In the editor, pull a side or a corner in to crop the picture, or out to get it back or add white room for notes. It can be undone, and the original file stays as it was.
+
+![The lower edge of a picture being pulled up in the editor; the part that will be cut is dark](docs/crop.jpg)
 
 ### Cut the video
 
@@ -67,7 +79,7 @@ JabJor waits beside the clock. Click its icon to capture, right-click it for the
 
 | Key | What it does |
 |---|---|
-| PrintScreen | Drag an area or click a window. Enter takes the whole screen, L switches to a long page, V to video, C copies the colour under the mouse, Esc cancels |
+| PrintScreen | Drag an area, or click to take what is outlined; the mouse wheel makes the outline smaller or larger. Then choose in the bar: Enter takes the picture, L a long page, V a video. Before an area is chosen, Enter takes the whole screen, L and V choose the long page or video first, C copies the colour under the mouse, Esc cancels |
 | Ctrl+Shift+PrintScreen | Long page: click a web page and it scrolls down and joins everything into one picture |
 | Ctrl+PrintScreen | The screen the mouse is on |
 | Alt+PrintScreen | The window in use |
@@ -85,6 +97,10 @@ Before a recording starts, a panel asks what to record: microphone, computer sou
 While recording, the small bar pauses, stops or discards, and turns the microphone, computer sound and camera on and off. The camera picture can be dragged anywhere inside the area and made larger or smaller with the mouse wheel. The bar itself is not in the video. If the microphone gives no sound at all, the bar says so.
 
 A recording that is cut off, by a crash or a power failure, is saved up to that point the next time JabJor runs. Recording stops by itself before the drive is full, and the PC does not go to sleep meanwhile.
+
+### Cutting a picture
+
+The marks around a picture in the editor show that its edges can be pulled. Pull a side or a corner in to cut the picture, or out to get back what was cut and, past that, white room around it for notes. Ctrl+Z undoes it, and the original file is never changed.
 
 ### Cutting a video
 
@@ -126,7 +142,7 @@ cargo test --workspace
 
 They are separate processes, so one failing does not take the others with it.
 
-`scripts/test_*.py` drive the real programs on your own screen, so leave the mouse alone while they run and quit JabJor first. `test_panel.py` uses your microphone and camera for a few seconds and deletes the result. They test what is in `dist`; set `JAB_BIN` to test another folder. `test_scroll.py` also needs Playwright and Pillow, and compares each long page with the browser's own full-page picture. `test_setup.py` installs, updates and removes JabJor for real, and stops if you already have it installed.
+`scripts/test_*.py` drive the real programs on your own screen, so leave the mouse alone while they run and quit JabJor first. `test_panel.py` uses your microphone and camera for a few seconds and deletes the result. They test what is in `dist`; set `JAB_BIN` to test another folder. `test_choose.py`, `test_detect.py` and `test_scroll.py` also need Playwright, the last one Pillow too; it compares each long page with the browser's own full-page picture. `test_setup.py` installs, updates and removes JabJor for real, and stops if you already have it installed.
 
 The interface uses LINE Seed Sans TH when it is installed, otherwise Leelawadee UI, which every Windows has.
 
@@ -156,8 +172,11 @@ JabJor is free, at home and at work. You may copy it, change it and share it. Yo
 ### วิธีใช้
 
 - **เปิด Editor** ค้นใน Windows ว่า **JabJor Editor** หรือคลิกขวาที่ไอคอนข้างนาฬิกาแล้วเลือก **Open editor** ถ้าเปิด JabJor ซ้ำจากเมนู Start ตอนที่ทำงานอยู่แล้วก็เข้า Editor เหมือนกัน ภาพและวิดีโอเก่าอยู่แถบขวา
+- **แคปหน้าต่างหรือทั้งจอ** กด PrintScreen แล้วชี้ที่เบราว์เซอร์ File Explorer หรือหน้าต่างไหนก็ได้ กรอบจะครอบให้เอง คลิกเพื่อแคป หมุนล้อเมาส์ลงเพื่อเอาเฉพาะส่วนข้างใน เช่น หน้าเว็บอย่างเดียว หมุนขึ้นเพื่อเอาทั้งจอ หรือลากเลือกพื้นที่เองก็ได้
+- **เลือกหลังตีกรอบ** ตีกรอบเสร็จจะมีเมนูให้เลือก **Image** (ภาพ) **Long page** (หน้ายาว) หรือ **Video** (วิดีโอ) ก่อนเลือก ลากขอบหรือมุมเพื่อปรับขนาด ลากข้างในเพื่อย้าย หรือคลิกตัวเลขขนาดในแถบแล้วพิมพ์ขนาดที่ต้องการได้ กด **Choose again** เพื่อตีกรอบใหม่ ถ้าอยากให้แคปทันที คลิกขวาที่ไอคอนข้างนาฬิกาแล้วปิด **Menu after choosing an area**
 - **แคปหน้าเว็บยาว** กด Ctrl+Shift+PrintScreen แล้วคลิกที่หน้าเว็บ โปรแกรมจะเลื่อนลงและต่อเป็นภาพเดียวให้
 - **อัดวิดีโอ** กด Shift+PrintScreen เลือกพื้นที่ แล้วเลือกไมค์ เสียงคอม และกล้อง แต่ละอย่างปิดเปิดได้ทั้งก่อนอัดและระหว่างอัด กดปุ่มเดิมอีกครั้งเพื่อหยุด
+- **ตัดภาพ** ใน Editor ลากขอบหรือมุมของภาพเข้าด้านในเพื่อตัด ลากออกเพื่อเอาส่วนที่ตัดคืนหรือเพิ่มพื้นที่สีขาวรอบภาพ ไฟล์ต้นฉบับยังอยู่ครบ กด Ctrl+Z เพื่อย้อนได้
 - **ตัดวิดีโอ** เปิดวิดีโอใน Editor ลากบนแถบด้านล่างเพื่อเลือกช่วง แล้วกดตัดทิ้งหรือเก็บเฉพาะช่วงนี้ บันทึกเป็น MP4 หรือ GIF ได้ ไฟล์ต้นฉบับยังอยู่ครบ
 - **ตั้งปุ่มลัด** คลิกขวาที่ไอคอนข้างนาฬิกา เลือก **Keyboard shortcuts** คลิกปุ่มที่จะเปลี่ยน แล้วกดปุ่มใหม่บนแป้นพิมพ์ บันทึกให้ทันที
 - **ดูดสี** กด C ตอนแคป หรือกด I ใน Editor แล้วคลิกที่ภาพ

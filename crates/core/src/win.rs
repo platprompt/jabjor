@@ -243,6 +243,10 @@ pub unsafe fn ui_font(px: i32, bold: bool) -> HFONT {
     let w = if bold { 700 } else { 400 };
     CreateFontW(-px, 0, 0, 0, w, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, ui_face())
 }
+/// Line icons every Windows 10 and 11 has.
+pub unsafe fn icon_font(px: i32) -> HFONT {
+    CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe MDL2 Assets"))
+}
 pub unsafe fn fill(dc: HDC, r: RECT, rgb: u32) {
     let b = CreateSolidBrush(bgr(rgb));
     FillRect(dc, &r, b);

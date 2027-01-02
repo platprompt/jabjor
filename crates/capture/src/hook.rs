@@ -5,7 +5,7 @@
 //! us back in front after another program adds a hook, and recovers if Windows drops ours.
 //! The hook runs on its own thread, so slow work elsewhere can never delay typing.
 use jab_core::{keys::{Key, ALT, COUNT, CTRL, SHIFT, WIN}, MSG_TRIGGER};
-use std::sync::atomic::{AtomicIsize, AtomicU16, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU16, AtomicU32, Ordering::Relaxed};
 use windows::Win32::{
     Foundation::*,
     System::Threading::GetCurrentThreadId,
@@ -15,6 +15,8 @@ use windows::Win32::{
 static MAIN: AtomicIsize = AtomicIsize::new(0);
 /// While the selection overlay is open it receives its keys from here, focused or not.
 pub static OVERLAY: AtomicIsize = AtomicIsize::new(0);
+/// A size is being typed in it, so it gets the digits too.
+pub static TYPING: AtomicBool = AtomicBool::new(false);
 /// Packed shortcuts in the order of `keys::ACTIONS`; 0 is none.
 pub static KEYS: [AtomicU32; COUNT] = [const { AtomicU32::new(0) }; COUNT];
 /// A window waiting to be told the next key, which then does nothing else.
@@ -29,6 +31,11 @@ static THREAD: AtomicU32 = AtomicU32::new(0);
 const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
 const REINSTALL_MS: u32 = 5_000;
+
+/// The number on a key of the top row or the number pad.
+pub fn digit(k: VIRTUAL_KEY) -> Option<u16> {
+    [VK_0, VK_NUMPAD0].iter().find_map(|z| k.0.checked_sub(z.0).filter(|n| *n < 10))
+}
 
 fn down(k: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(k.0 as i32) < 0 }
@@ -67,7 +74,8 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(1);
         }
         let overlay = OVERLAY.load(Relaxed);
-        if overlay != 0 && matches!(vk, VK_ESCAPE | VK_RETURN | VK_V | VK_L | VK_C | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+        let typed = TYPING.load(Relaxed) && (matches!(vk, VK_BACK | VK_TAB) || digit(vk).is_some());
+        if overlay != 0 && (typed || matches!(vk, VK_ESCAPE | VK_RETURN | VK_V | VK_L | VK_C | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN)) {
             if press {
                 let _ = PostMessageW(Some(HWND(overlay as _)), WM_KEYDOWN, WPARAM(vk.0 as usize), LPARAM(0));
             }

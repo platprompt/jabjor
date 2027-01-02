@@ -206,7 +206,8 @@ fn stop_recorder() {
 /// Hand the area to the waiting recorder.
 fn record_area(r: RECT) -> bool {
     let c = COPYDATASTRUCT { dwData: COPYDATA_RECORD, cbData: size_of::<RECT>() as u32, lpData: &r as *const _ as _ };
-    for _ in 0..150 {
+    // Chosen from the menu, it had no head start, and a busy PC takes its time.
+    for _ in 0..500 {
         if let Some(w) = recorder_window() {
             let mut answer = 0;
             unsafe {
@@ -267,7 +268,7 @@ fn capture(h: HWND, t: Trigger) -> Result<()> {
                 warm_recorder();
             }
             let img = win::grab_screen(v, s.include_cursor && mode == Mode::Picture)?;
-            let choice = overlay::select(&img, POINT { x: v.left, y: v.top }, mode, warm_recorder);
+            let choice = overlay::select(&img, POINT { x: v.left, y: v.top }, mode, s.capture_menu, warm_recorder);
             release_recorder(h, matches!(&choice, Ok(Some(c)) if c.mode == Mode::Video));
             let Some(c) = choice? else { return Ok(()) };
             let r = c.rect;
@@ -400,8 +401,9 @@ fn toggle_autostart() {
 
 /// English and Thai name, and the setting it turns on or off.
 type Flag = ([&'static str; 2], fn(&mut Settings) -> &mut bool);
-const FLAGS: [Flag; 8] = [
+const FLAGS: [Flag; 9] = [
     (["Use keyboard shortcuts", "ใช้ปุ่มลัด"], |s| &mut s.own_print_screen),
+    (["Menu after choosing an area", "แสดงเมนูหลังตีกรอบ"], |s| &mut s.capture_menu),
     (["Open the editor after a capture", "เปิด Editor หลังแคป"], |s| &mut s.open_editor),
     (["Copy every capture", "คัดลอกภาพทันทีหลังแคป"], |s| &mut s.copy_to_clipboard),
     (["Mouse pointer in pictures", "ติดเคอร์เซอร์ในภาพ"], |s| &mut s.include_cursor),

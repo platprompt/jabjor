@@ -28,6 +28,8 @@ def choose(row, vk, *mods):
     # Keys must never land in another program's window.
     if not until(lambda: u.GetForegroundWindow() == win, 2) and not front(win, 200, 432): raise SystemExit("the shortcut window lost the keyboard; stopped")
     key(vk, mods); time.sleep(0.25)
+# The window opens on the screen the mouse is on.
+if AX or AY: u.SetCursorPos(AX + 500, AY + 900)
 app, h = run()
 try:
     r = W.RECT(); post(h, TRIGGER, 10); win = find("jabjor.Keys"); check("window opens", win)

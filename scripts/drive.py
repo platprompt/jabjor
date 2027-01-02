@@ -7,6 +7,9 @@ u.PostMessageW.argtypes = u.SendMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W
 TRIGGER, REC_STOP = 0x8000 + 41, 0x8000 + 40
 BIN = pathlib.Path(os.environ.get("JAB_BIN") or pathlib.Path(__file__).parent.parent / "dist")
 
+# Upper left corner of the place on the desktop where the tests work. JAB_AT=1920,0 is a second screen, for when the first is in use.
+AX, AY = map(int, os.environ.get("JAB_AT", "0,0").split(","))
+
 def find(cls, wait=5.0):
     end = time.time() + wait
     while True:
@@ -26,6 +29,9 @@ def mouse_drag(h, a, b, steps=8):
     for n in range(1, steps + 1):
         post(h, 0x200, 1, xy(*(a[i] + (b[i] - a[i]) * n // steps for i in (0, 1)))); time.sleep(0.01)
     post(h, 0x202, 0, xy(*b))
+def image(h):
+    """The area is chosen; the bar asks what to do with it. Enter takes the picture."""
+    time.sleep(0.05); post(h, 0x100, 0x0D)
 def click(h, x, y): mouse_drag(h, (x, y), (x, y), 1)
 def key(vk, mods=()):
     for m in mods: u.keybd_event(m, 0, 0, 0)
@@ -38,6 +44,9 @@ def real_click(x, y):
     vx, vy, vw, vh = (u.GetSystemMetrics(n) for n in (76, 77, 78, 79))
     ax, ay = ((x - vx) * 65536 + 32768) // vw, ((y - vy) * 65536 + 32768) // vh
     u.SendInput(3, (MOUSE * 3)(*(MOUSE(0, 0, ax, ay, 0, f | 0xC000, 0, None) for f in (1, 3, 5))), C.sizeof(MOUSE))
+def awake():
+    """Press a key that means nothing. Windows lets only a program with input of its own put a window over the one in use."""
+    u.keybd_event(0xE8, 0, 0, 0); u.keybd_event(0xE8, 0, 2, 0); time.sleep(0.02)
 def front(h, x, y, wait=5):
     """Put a window in front the way a person does, with a click at a harmless place in it. Some programs set Windows to refuse any other way.
     Nothing is clicked unless this window is really the one at that place."""

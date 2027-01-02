@@ -9,6 +9,8 @@ pub struct Settings {
     /// Shortcuts on. The name is from when Print Screen was the only key.
     pub own_print_screen: bool,
     pub keys: crate::keys::Keys,
+    /// After an area is chosen, ask whether to take a picture, a long page or a video.
+    pub capture_menu: bool,
     pub open_editor: bool,
     pub copy_to_clipboard: bool,
     pub include_cursor: bool,
@@ -37,6 +39,7 @@ impl Default for Settings {
             folder: String::new(),
             own_print_screen: true,
             keys: Default::default(),
+            capture_menu: true,
             open_editor: true,
             copy_to_clipboard: true,
             include_cursor: false,

@@ -450,6 +450,7 @@ impl App {
         // While something is being drawn, its size. Otherwise how to use the tool in hand.
         let live = match &self.drag {
             Drag::Item { id, .. } | Drag::New { id, .. } => self.doc.get(*id).filter(|i| i.kind != Kind::Step).map(|i| i.rect()),
+            Drag::Edge { now, .. } => Some(*now),
             _ if self.tool == Tool::Crop => Some(Rc::of(self.crop.0, self.crop.1)),
             _ => None,
         };
@@ -457,6 +458,9 @@ impl App {
             _ if !open => String::new(),
             (Some(q), _) if self.tool == Tool::Crop => format!("{:.0} × {:.0}   {}", q.w, q.h, tr("Drag to choose what to keep, then press Enter", "ลากเลือกส่วนที่เก็บ แล้วกด Enter")),
             (Some(q), _) => format!("{:.0} × {:.0}", q.w, q.h),
+            _ if matches!(self.drag, Drag::None) && self.hold_at(self.mouse).is_none() && self.edge_at(self.mouse).is_some() => {
+                tr("Drag the edge in to cut the picture, out to give it room", "ลากขอบเข้าเพื่อตัดภาพ ลากออกเพื่อขยายพื้นที่").into()
+            }
             (_, Some(k)) if self.sel.is_none() => match k {
                 Kind::Callout => tr("Press where it should point, then drag to place the box", "กดที่จุดที่อยากชี้ แล้วลากไปวางกล่อง"),
                 Kind::Step => tr("Click each spot, the numbers count up", "คลิกทีละจุด ตัวเลขเรียงให้เอง"),
@@ -590,6 +594,10 @@ impl App {
             rt.DrawRectangle(&rf(edge.grow(0.5)), &b, 1.0, None);
             rt.SetTransform(&view_matrix(z, o.x, o.y));
             rt.PushAxisAlignedClip(&rf(view), D2D1_ANTIALIAS_MODE_ALIASED);
+            if view.with(self.full()) != self.full() {
+                b.SetColor(&color(0xFFFFFF));
+                rt.FillRectangle(&rf(view), &b);
+            }
             let mode = if z >= 1.5 { D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_BITMAP_INTERPOLATION_MODE_LINEAR };
             rt.DrawBitmap(&base, None, 1.0, mode, None);
             let done = self.gfx.items(rt, img, &self.doc, &mut self.patches, self.editing);
@@ -610,8 +618,33 @@ impl App {
                 b.SetColor(&color(0xFFFFFF));
                 rt.DrawRectangle(&rf(q), &b, 1.2 * s, None);
             };
-            if self.tool == Tool::Crop {
-                let (p, q) = (self.to_screen(self.crop.0), self.to_screen(self.crop.1));
+            let pulled = match self.drag {
+                Drag::Edge { now, .. } => Some((pt(now.x, now.y), pt(now.x + now.w, now.y + now.h))),
+                _ => None,
+            };
+            if self.tool != Tool::Crop {
+                // Marks just outside the picture: its edges can be pulled.
+                let e = pulled.map_or(edge, |k| Rc::of(self.to_screen(k.0), self.to_screen(k.1))).grow(4.0 * s);
+                let (w, long) = (3.0 * s, (e.w.min(e.h) / 5.0).clamp(6.0 * s, 26.0 * s));
+                b.SetColor(&color(t.muted));
+                let mark = |x: f32, y: f32, w: f32, h: f32| rt.FillRectangle(&rf(r(x.round(), y.round(), w, h)), &b);
+                let c = e.center();
+                for (x, right) in [(e.x, false), (e.x + e.w, true)] {
+                    let x = if right { x } else { x - w };
+                    mark(x, c.y - long / 2.0, w, long);
+                    for (y, low) in [(e.y, false), (e.y + e.h, true)] {
+                        let half = long * 0.6;
+                        mark(x, if low { y + w - half } else { y - w }, w, half);
+                        mark(if right { x + w - half } else { x }, if low { y } else { y - w }, half, w);
+                    }
+                }
+                for y in [e.y - w, e.y + e.h] {
+                    mark(c.x - long / 2.0, y, long, w);
+                }
+            }
+            if self.tool == Tool::Crop || pulled.is_some() {
+                let (p, q) = pulled.unwrap_or(self.crop);
+                let (p, q) = (self.to_screen(p), self.to_screen(q));
                 let k = Rc::of(p, q);
                 b.SetColor(&D2D1_COLOR_F { a: 0.62, ..color(0) });
                 let (r2, b2) = (c.x + c.w, c.y + c.h);
@@ -626,6 +659,11 @@ impl App {
                     }
                 }
                 outline(k);
+                if pulled.is_some() {
+                    self.draw_toast(rt, t)?;
+                    rt.PopAxisAlignedClip();
+                    return done;
+                }
                 b.SetColor(&D2D1_COLOR_F { a: 0.45, ..color(0xFFFFFF) });
                 for n in [1.0, 2.0] {
                     let (x, y) = ((k.x + k.w * n / 3.0).round(), (k.y + k.h * n / 3.0).round());

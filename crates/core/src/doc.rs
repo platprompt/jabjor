@@ -26,6 +26,11 @@ impl Rc {
     pub fn grow(&self, d: f32) -> Rc {
         Rc { x: self.x - d, y: self.y - d, w: self.w + d * 2.0, h: self.h + d * 2.0 }
     }
+    /// The smallest area around both.
+    pub fn with(&self, o: Rc) -> Rc {
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        Rc { x, y, w: (self.x + self.w).max(o.x + o.w) - x, h: (self.y + self.h).max(o.y + o.h) - y }
+    }
     pub fn center(&self) -> Pt {
         pt(self.x + self.w / 2.0, self.y + self.h / 2.0)
     }

@@ -15,14 +15,14 @@ def started(p, wait=12):
         if log.exists() and "started" in log.read_text(encoding="utf-8"): return True
         time.sleep(0.02)
 if u.FindWindowW("jabjor.Recorder", None): sys.exit("A recording is already running")
-AREA = "200,200,800,450"; out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
+AREA = f"{AX + 200},{AY + 200},800,450"; out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 p = home(tempfile.mkdtemp(prefix="jab-panel-"), record_panel=True, record_countdown=0)
 app = start("jabjor-recorder.exe", "--rect", AREA); h = find("jabjor.RecordPanel", 8); check("panel opens", h)
 time.sleep(2.0)
 if out: shot(h, out / "panel.png")
 def tap(x, y): click(h, x, y); time.sleep(0.15)
 tap(40, 75); tap(40, 195); cam = find("jabjor.Camera", 5); check("camera appears when switched on", cam)
-time.sleep(3.0); r = rect(cam); check("inside the lower right of the area", 600 < r[0] and r[2] <= 1000 and r[3] <= 650, r)
+time.sleep(3.0); r = rect(cam); check("inside the lower right of the area", AX + 600 < r[0] and r[2] <= AX + 1000 and r[3] <= AY + 650, r)
 tap(470 - 22 - 20, 272); tap(300, 350); mouse_drag(h, (353, 96), (380, 96)); time.sleep(0.2)
 if out: shot(h, out / "panel-on.png")
 u.PostMessageW(h, 0x100, 0x0D, 0); check("recording starts with Enter", started(p) and gone("jabjor.RecordPanel", 2))
@@ -37,7 +37,7 @@ click(bar, 240, 24); time.sleep(1.0); post(bar, REC_STOP); code = app.wait(20)
 v = pictures(p, "mp4"); check("one finished video and nothing left over", code == 0 and len(v) == 1 and v[0].name.startswith("jabjor_"), [x.name for x in v])
 i = probe(v[0]); vs = next(s for s in i["streams"] if s["codec_type"] == "video"); dur = float(vs["duration"])
 check("60 frames per second", abs(eval(vs["avg_frame_rate"]) - 60) < 1, vs["avg_frame_rate"])
-x, y, cw, ch = r[0] - 200, r[1] - 200, r[2] - r[0], r[3] - r[1]
+x, y, cw, ch = r[0] - AX - 200, r[1] - AY - 200, r[2] - r[0], r[3] - r[1]
 def patch(t): return ff("-ss", t, "-i", v[0], "-frames:v", 1, "-vf", f"crop={cw}:{ch}:{x}:{y},format=gray", "-f", "rawvideo", "-")
 a, b = patch(0.3), patch(dur - 0.5); diff = sum(abs(m - n) for m, n in zip(a, b)) / max(len(a), 1)
 check("the camera is in the video, then gone", diff > 4 and max(a) - min(a) > 40, f"difference {diff:.0f}")

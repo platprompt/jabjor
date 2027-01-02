@@ -1,7 +1,6 @@
 //! What to record, asked before each recording. Only draws and says where things are; `main` acts.
 use jab_core::{lang::tr, settings::Settings, win};
 use windows::{
-    core::w,
     Win32::{Foundation::RECT, Graphics::Gdi::*},
 };
 
@@ -201,10 +200,7 @@ pub unsafe fn draw(dc: HDC, l: &Look) -> Vec<(RECT, Hit)> {
     hots
 }
 
-/// Line icons every Windows 10 and 11 has.
-pub unsafe fn icon_font(px: i32) -> HFONT {
-    CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe MDL2 Assets"))
-}
+pub use win::icon_font;
 
 #[cfg(test)]
 mod tests {

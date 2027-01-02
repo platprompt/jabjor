@@ -84,6 +84,20 @@ try:
         else: print("SKIP dropper: something other than text is on the clipboard")
     second = start("jabjor-editor.exe", d / "jabjor_20261224_090000_000.png"); check("second launch reuses the window", second.wait(5) == 0 and app.poll() is None)
     time.sleep(0.5); b = C.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200); check("and shows the new picture", "20261224" in b.value, b.value)
+    def pull(v, side, dx, dy, look=None):
+        """Drag an edge of the picture: side is where on it (0 to 1 across and down), v the part shown now."""
+        z = min((cw - 48*S) / v[2], (ch - 48*S) / v[3], 1); a = [int(round(m + k*z*(f - 0.5) + (3 if f == 1 else -3 if f == 0 else 0))) for m, k, f in ((cx + cw/2, v[2], side[0]), (cy + ch/2, v[3], side[1]))]; b = [int(a[0] + dx*z), int(a[1] + dy*z)]
+        post(h, 0x200, 0, xy(*a)); post(h, 0x201, 1, xy(*a))
+        for n in range(1, 9): post(h, 0x200, 1, xy(*(a[i] + (b[i] - a[i]) * n // 8 for i in (0, 1)))); time.sleep(0.01)
+        if look: time.sleep(0.1); shot(h, out / look)
+        post(h, 0x202, 0, xy(*b)); side_file = d / "jabjor_20261224_090000_000.json"; time.sleep(0.9); c = json.loads(side_file.read_text(encoding="utf-8")).get("crop") if side_file.exists() else None
+        return tuple(round(c[n]) for n in "xywh") if c else (0, 0, 1280, 720)
+    close = lambda v, w: max(abs(m - n) for m, n in zip(v, w)) <= 4
+    shot(h, out / "editor-edges.png"); tool("R"); v = pull((0, 0, 1280, 720), (1, 0.5), -300, 0, "edge-in.png"); check("the right edge cuts the picture", close(v, (0, 0, 980, 720)), v)
+    v = pull(v, (0.5, 0), 0, 100); check("the upper edge too", close(v, (0, 100, 980, 620)), v); v = pull(v, (0, 0.5), 80, 0); v = pull(v, (0.5, 1), 0, -60); check("and the other two", close(v, (80, 100, 900, 560)), v)
+    v = pull(v, (0, 0), -180, -200, "edge-out.png"); check("pulled out past the picture it gets room", close(v, (-100, -100, 1080, 760)), v); shot(h, out / "editor-room.png")
+    code = subprocess.run([str(BIN / "jabjor-editor.exe"), "--export", str(d / "jabjor_20261224_090000_000.png"), str(flat)]).returncode; check("and is saved with it", code == 0 and size(flat) == v[2:], size(flat))
+    v = pull(v, (0, 0), 101, 99); v = pull(v, (1, 1), 299, 61); check("back at its own edges it is the whole picture", v == (0, 0, 1280, 720), v)
     before = doc(); post(h, 0x100, ord("R")); time.sleep(0.05)
     for n in range(40): mouse_drag(h, at(100 + n*5, 100), at(300 + n*5, 300), 3)
     other = json.loads((time.sleep(1), (d / "jabjor_20261224_090000_000.json").read_text(encoding="utf-8"))[1])

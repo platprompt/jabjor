@@ -264,6 +264,8 @@ impl Gfx {
             let bmp = wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
             let rt = self.d2d.CreateWicBitmapRenderTarget(&bmp, &target_props())?;
             rt.BeginDraw();
+            // Room added around the picture is white.
+            rt.Clear(Some(&color(0xFFFFFF)));
             rt.SetTransform(&view_matrix(1.0, -view.x.round(), -view.y.round()));
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let base = bitmap(&rt, img)?;
@@ -307,6 +309,19 @@ mod tests {
             p[2] = (n / 120) as u8;
         }
         assert_eq!(setup().export(&img, &Doc::default()).unwrap(), img);
+    }
+
+    #[test]
+    fn room_added_around_the_picture_is_white_and_can_be_drawn_on() {
+        let mut img = Image::new(40, 30);
+        img.px.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[10, 20, 30, 255]));
+        let mut i = item(Kind::Line, (-15.0, -8.0), (30.0, -8.0), "");
+        i.width = 4.0;
+        let o = setup().export(&img, &Doc { crop: Some(Rc { x: -20.0, y: -15.0, w: 80.0, h: 50.0 }), items: vec![i], ..Default::default() }).unwrap();
+        assert_eq!((o.w, o.h), (80, 50));
+        for (x, y, want) in [(2, 2, [255; 3]), (20, 15, [30, 20, 10]), (59, 44, [30, 20, 10]), (60, 44, [255; 3]), (59, 45, [255; 3]), (30, 7, [0xE5, 0x38, 0x3B])] {
+            assert_eq!(at(&o, x, y), want, "at {x}, {y}");
+        }
     }
 
     #[test]

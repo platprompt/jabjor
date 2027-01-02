@@ -7,11 +7,11 @@ def probe(f): return json.loads(subprocess.run(["ffprobe", "-v", "error", "-show
 if u.FindWindowW("jabjor.Recorder", None): sys.exit("A recording is already running")
 p = home(tempfile.mkdtemp(prefix="jab-rec-"), record_microphone="--mic" in sys.argv, record_clicks=True)
 here = pathlib.Path(__file__).parent
-scene = subprocess.Popen([sys.executable, str(here / "scene.py"), "6500", "18000"]); time.sleep(1.2)
-app = start("jabjor-recorder.exe", "--rect", "200,200,640,360"); bar = find("jabjor.Recorder", 8); check("recorder starts", bar); log = p / "log.txt"; t = time.time()
+scene = subprocess.Popen([sys.executable, str(here / "scene.py"), "6500", "18000", f"+{AX + 200}+{AY + 200}"]); time.sleep(1.2)
+app = start("jabjor-recorder.exe", "--rect", f"{AX + 200},{AY + 200},640,360"); bar = find("jabjor.Recorder", 8); check("recorder starts", bar); log = p / "log.txt"; t = time.time()
 while time.time() - t < 12 and not (log.exists() and "started" in log.read_text(encoding="utf-8")): time.sleep(0.01)
 t1 = time.time() - first_picture(log); time.sleep(3)
-was = W.POINT(); u.GetCursorPos(C.byref(was)); clicked = time.time() - t1; real_click(420, 420); time.sleep(0.6); u.SetCursorPos(was.x, was.y)
+was = W.POINT(); u.GetCursorPos(C.byref(was)); clicked = time.time() - t1; real_click(AX + 420, AY + 420); time.sleep(0.6); u.SetCursorPos(was.x, was.y)
 time.sleep(max(0, 6 - (time.time() - t1))); mem = memory(app.pid); print("memory", mem)
 k32 = C.WinDLL("kernel32"); ph = k32.OpenProcess(0x1000, False, app.pid)
 def cpu():
